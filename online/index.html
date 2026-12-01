@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Scoutbuch</title>
+<script>
+  // Farbschema vor dem ersten Zeichnen setzen
+  (() => { let t = null; try { t = localStorage.getItem("scoutbuch.theme"); } catch { /* gesperrt */ }
+    document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); })();
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Scoutbuch</div>
+  <nav id="tabs" aria-label="Bereiche" hidden></nav>
+  <div class="right">
+    <span id="pill" class="pill" role="status" hidden></span>
+    <button id="findBtn" class="btn" hidden>Suchen<kbd>Strg K</kbd></button>
+    <button id="theme" class="btn" aria-label="Helles oder dunkles Design">Hell/Dunkel</button>
+    <button id="newSave" class="btn" hidden>Anderer Spielstand</button>
+  </div>
+</header>
+
+<main id="start" class="start">
+  <div class="intro turf">
+    <h1>Deine Karriere, aufgeschlagen</h1>
+    <p>Lade einen Spielstand aus Football Manager 26 oder 27 und finde Talente, vergleiche Spieler und verfolge Titel, Awards und Trainer.</p>
+  </div>
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept=".fm">
+    <strong>Spielstand hierher ziehen</strong>
+    <span>oder klicken und eine .fm-Datei auswählen</span>
+  </label>
+  <label class="chk"><input type="checkbox" id="fast">Schnell lesen (zwei Prozesse, braucht mehr Arbeitsspeicher)</label>
+  <div><button id="back" class="btn" hidden>Zurück zum geöffneten Spielstand</button></div>
+  <div id="progress" class="progress" hidden>
+    <div class="bar"><i id="barFill"></i></div>
+    <p id="progressText" role="status"></p>
+  </div>
+  <p id="error" class="error" role="alert" hidden></p>
+  <div class="notes">
+    <p><b>Dein Spielstand wird nicht hochgeladen.</b> Er wird in deinem Browser gelesen und bleibt auf deinem Rechner. Aus dem Netz kommen nur diese Seite und der Leser (von jsDelivr und PyPI).</p>
+    <p><b>Wo liegt der Spielstand?</b> Meist unter <code>Dokumente\Sports Interactive\Football Manager 27\games</code>. Läuft das Spiel noch, lade besser eine Kopie.</p>
+    <p><b>Dauer:</b> Spieler und Talente erscheinen zuerst, der Rest folgt nach und nach. Danach öffnet sich der Stand sofort.</p>
+  </div>
+</main>
+
+<main id="app" hidden></main>
+<div id="drawer" class="veil" hidden></div>
+<div id="palette" class="veil" hidden></div>
+<div id="tray" class="tray" hidden></div>
+<div id="note" class="toast" role="status" hidden></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<footer class="foot"><span id="saveInfo"></span> Inoffizielles Fanprojekt, nicht verbunden mit Sports Interactive oder SEGA. Liest mit <a href="https://github.com/rhiever/fmsave">fmsave</a> (MIT).</footer>
+<datalist id="dlClubs"></datalist>
+
+<script src="names.js"></script>
+<script src="reader.js"></script>
+<script src="worker.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
