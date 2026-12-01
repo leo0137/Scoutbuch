@@ -1,6 +1,6 @@
 (() => {
   const PINS = { pyodide: "314.0.7", fmsave: "0.15.0" };
-  const CACHE_VERSION = 5;
+  const CACHE_VERSION = 8;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const nf = new Intl.NumberFormat("de-DE");
@@ -82,7 +82,7 @@
   function tickRun(me) {
     if (run !== me) return;
     const t = clock(Date.now() - me.started), n = Object.keys(PARTS).length;
-    $("barFill").style.width = Math.min(95, 6 + ((Date.now() - me.started) / 280)) + "%";
+    $("barFill").style.width = Math.min(95, 6 + (Date.now() - me.started) / 280 / Math.max(0.5, (me.file.size / 240e6) ** 2)) + "%";
     $("progressText").textContent = `${me.step} … ${t} min. Die ersten Ansichten erscheinen, sobald die Spieler gelesen sind.`;
     $("pill").hidden = !me.opened; if (me.opened) $("pill").textContent = `Lädt noch (${n - me.want.size} von ${n}): ${[...me.want].map((p) => PARTS[p]).join(", ")} · ${t}`;
   }
@@ -157,7 +157,7 @@
   const PREP = {
     players() {
       const c = D.clubs, p = D.players; N = D.nations;
-      CL = { ...c, uid: F64(c.uid), nation: I16(c.nation), gender: U8(c.gender), rep: I16(c.rep) };
+      CL = { ...c, uid: F64(c.uid), uq: F64(c.uq), nation: I16(c.nation), gender: U8(c.gender), rep: I16(c.rep) };
       P = { ...p, uid: F64(p.uid), uniqueId: F64(p.uniqueId), club: I32(p.club), slot: I16(p.slot), age: U8(p.age), birth: I32(p.birth), nation: I16(p.nation), height: U8(p.height), ca: U8(p.ca), pa: U8(p.pa), rep: I16(p.rep), left: U8(p.left), right: U8(p.right), value: F64(p.value), wage: F64(p.wage), end: I32(p.end), loan: U8(p.loan), gender: U8(D.gender || p.gender) };
       P.pos = slice(p.pos, Uint8Array, p.count, p.posNames); P.attr = slice(p.attr, Uint8Array, p.count, p.attrNames); P.pers = slice(p.pers, Uint8Array, p.count, p.persNames);
       P.lname = P.name.map(fold);
@@ -325,7 +325,7 @@
     const o = own(), M = (D.matches || []).filter((m) => m.o), now = S?.current ?? seasonOf(D.meta.date);
     const squad = []; if (o >= 0) for (let i = 0; i < P.count; i++) if (P.club[i] === o) squad.push(i);
     const cur = M.filter((m) => seasonOf(m.d) === now), w = cur.filter((m) => m.f > m.a).length, d = cur.filter((m) => m.f === m.a).length;
-    const tb = (D.tables || []).find((t) => t.year === now) || (D.tables || []).at(-1), place = tb ? tb.rows.findIndex((r) => r[7]) + 1 : 0;
+    const lg = o >= 0 ? leagueOf(o, now) : null, tr = lg !== null ? TB.by.get(`${lg}|${now}`) : null, old = (D.tables || []).find((t) => t.year === now) || (D.tables || []).at(-1), tb = tr ? { comp: lg, year: now } : old, at = tr ? tr.findIndex((i) => TB.club[i] === o) : -1, place = tr ? (at >= 0 && TB.p[tr[at]] ? at + 1 : 0) : old ? old.rows.findIndex((r) => r[7]) + 1 : 0;
     const me = T ? T.name.findIndex((_, i) => T.human[i]) : -1;
     const last = M.slice(-14), mx = Math.max(1, ...last.map((m) => Math.abs(m.f - m.a)));
     const seasonPts = (y) => { const t = (D.tables || []).find((q) => q.year === y); if (!t) return null; let p = 0; return M.filter((m) => m.c === t.comp && m.y === y).map((m) => { p += m.f > m.a ? 3 : m.f === m.a ? 1 : 0; return { p, t: `${m.f}:${m.a} ${m.opp}` }; }); };
@@ -334,7 +334,7 @@
     const top = [...scor.values()].sort((a, b) => b.g + b.a - a.g - a.a).slice(0, 6);
     const gems = squad.filter((i) => P.age[i] <= 21).sort((a, b) => P.pa[b] - P.pa[a]).slice(0, 6);
     const today = yearDays(), exp = squad.filter((i) => P.slot[i] === 0 && P.end[i] > today && P.end[i] < today + 400).sort((a, b) => P.ca[b] - P.ca[a]).slice(0, 6);
-    const big = C ? [["637"], ["639"], ["16"], ["648"], ["7"], ["51"], ["22"], ["11"]].map(([c]) => [+c, C.by.get(+c)?.[0]]).filter((x) => x[1] && compInfo(x[0])).slice(0, 6) : [];
+    const big = C ? [1301394, 1301396, 22, 1301410, 11, 67, 32, 16].map((k) => C.idOf.get(String(k))).map((c) => [c, C.by.get(c)?.[0]]).filter((x) => x[1] && compInfo(x[0])).slice(0, 6) : [];
     const best = (() => { const r = []; for (let i = 0; i < P.count; i++) if (P.age[i] && P.age[i] <= 19 && P.gender[i] === 0 && P.club[i] !== o) r.push(i); return r.sort((a, b) => P.pa[b] - P.pa[a]).slice(0, 4); })();
     el.innerHTML = `<section class="hero turf"><div><p>${esc(D.meta.manager || "Karriere")} · ${isoStr(D.meta.date)}</p><h1>${own() >= 0 ? `<button class="link inv" data-club="${own()}">${esc(D.meta.club)}</button>` : "Ohne Verein"}</h1>${tb && place ? `<p>Platz ${place}, ${esc(compLabel(tb.comp))} ${seasonName(tb.year)}</p>` : ""}</div><div class="nums">${cur.length ? `<div><b>${w}–${d}–${cur.length - w - d}</b>Siege, Remis, Niederlagen</div><div><b>${num((100 * w) / cur.length)} %</b>Siegquote Saison</div>` : ""}${me >= 0 && games(me) ? `<div><b>${num(winPct(me), 1)} %</b>Siegquote gesamt</div>` : ""}${squad.length ? `<div><b>${squad.filter((i) => P.slot[i] === 0).length}</b>Spieler im Kader</div>` : ""}</div></section>
       <div class="grid">
@@ -433,7 +433,7 @@
     const c = cols.find((x) => x[0] === f.sort) || cols[0], g = c[2], d = f.dir;
     const keys = new Map(list.map((i) => [i, g(i)]));
     const text = list.length && typeof keys.get(list[0]) === "string";
-    if (text) { const coll = new Intl.Collator("de"); return list.sort((a, b) => d * coll.compare(keys.get(a), keys.get(b))); }
+    if (text) { if (list.length > 20000) return list.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return x < y ? -d : x > y ? d : 0; }); const coll = new Intl.Collator("de"); return list.sort((a, b) => d * coll.compare(keys.get(a), keys.get(b))); }
     const bad = (v) => v == null || Number.isNaN(v) || v <= -32768;
     return list.sort((a, b) => { const x = keys.get(a), y = keys.get(b); return bad(x) ? (bad(y) ? 0 : 1) : bad(y) ? -1 : d * (x - y); });
   }
@@ -596,22 +596,42 @@
     const cc = I32(c.c), y = I16(c.y), w = I32(c.w), r = I32(c.r), t = I32(c.t), d = I32(c.d);
     C = { info: c.info, teams: c.teams, by: new Map(), rows: [] };
     for (let i = 0; i < cc.length; i++) { const row = { c: cc[i], y: y[i], w: w[i], r: r[i], t: t[i], d: d[i] }; C.rows.push(row); const a = C.by.get(cc[i]); a ? a.push(row) : C.by.set(cc[i], [row]); }
-    C.by.forEach((a) => a.sort((x, z) => z.y - x.y));
+    C.by.forEach((a) => a.sort((x, z) => z.y - x.y)); recognise();
     C.start = S ? Math.min(...S.seasons) : +D.meta.date.slice(0, 4);
     C.startDay = C.start * 1000 + 182;
   }
   const meta = new Map();
+  // Manche Saves führen zu einem Wettbewerb keine Datenbank-ID, dann gilt die bekannte Zuordnung
+  const dbOf = (id) => C?.info[id]?.[0] ?? null;
+  // Feste Kennung eines Siegers: Vereins-ID, bei Nationalteams negativ die Nation
+  const teamKey = (t) => { const k = t < 0 ? null : C.teams[t]; return !k ? null : k[0] === "n" ? -k[1] : k[1] === 0 ? CL.uq[k[0]] : null; };
+  // Laufende Nummern können je Spielstand abweichen. Wettbewerbe ohne Datenbank-ID werden deshalb
+  // an ihren echten Siegern früherer Jahre erkannt (mindestens drei Jahre, drei Viertel Übereinstimmung).
+  function recognise() {
+    C.key = new Map(); const taken = new Set();
+    for (const id of C.by.keys()) { const db = dbOf(id); if (db != null && COMP_NAMES[db]) { C.key.set(id, String(db)); taken.add(String(db)); } }
+    const at = new Map(); for (const k in COMP_FP) if (!taken.has(k)) for (const [y, w] of COMP_FP[k]) { const q = y + "|" + w, l = at.get(q); l ? l.push(k) : at.set(q, [k]); }
+    const cand = [];
+    for (const [id, rows] of C.by) {
+      if (C.key.has(id) || dbOf(id) != null) continue;
+      const own = new Map(rows.map((r) => [r.y, teamKey(r.w)])), hit = new Map(); own.forEach((w, y) => (at.get(y + "|" + w) || []).forEach((k) => hit.set(k, (hit.get(k) || 0) + 1)));
+      hit.forEach((n, k) => { const all = COMP_FP[k].filter(([y]) => own.get(y) != null).length; if (n >= 3 && n / all >= 0.75) cand.push([n / all, n, id, k]); });
+    }
+    cand.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+    for (const [, , id, k] of cand) if (!taken.has(k) && !C.key.has(id)) { C.key.set(id, k); taken.add(k); }
+    C.idOf = new Map([...C.key].map(([id, k]) => [k, id]));
+  }
   function compInfo(id) {
     if (!C) return null;
-    const inf = C.info[id]; if (!inf && !COMP_NAMES["cid" + id]) return null;
-    const n = COMP_NAMES[inf?.[0]] || COMP_NAMES["cid" + id];
+    const n = COMP_NAMES[C.key.get(id)];
     return n ? { ...n, full: n.group === "Nationen" || n.group === "Europa" || n.group === "International" ? n.name : `${n.name}` } : null;
   }
   function teamInfo(t) {
     if (t < 0) return { name: "–", g: 2 };
     const k = C.teams[t];
+    if (k && k[0] === "n") { const nt = nationalTeam(k[1], N); return { name: nt.name || "Ehemaliges Nationalteam", g: nt.w ? 1 : 0, nt: true, unknown: !nt.name }; }
     if (k) return { name: CL.name[k[0]] + (k[1] ? " (Nachwuchs)" : ""), g: CL.gender[k[0]], club: k[0], slot: k[1] };
-    const nt = nationalTeam(t, N); return { name: nt.name || "Unbekanntes Team", g: nt.w ? 1 : 0, nt: true };
+    return { name: "Unbekanntes Team", g: 2, unknown: true };
   }
   let kf = { g: "0", tier: "1", season: "", group: "", q: "", comp: null };
   const compGender = (rows) => { const c = { 0: 0, 1: 0, 2: 0 }; rows.slice(0, 6).forEach((r) => c[teamInfo(r.w).g]++); return c[1] > c[0] ? 1 : 0; };
@@ -637,7 +657,7 @@
       list.sort((a, b) => gr(a[2]) - gr(b[2]) || a[2].localeCompare(b[2], "de") || (a[1]?.tier ?? 9) - (b[1]?.tier ?? 9) || b[0].y - a[0].y);
       const shown = list.slice(0, 300), by = new Map(); shown.forEach((x) => { by.has(x[2]) ? by.get(x[2]).push(x) : by.set(x[2], [x]); });
       $("kT").innerHTML = shown.length ? [...by].map(([g, l]) => `<section class="grp"><h3>${esc(g)}</h3><div class="tro">${l.map(([r, inf]) => { const w = teamInfo(r.w); return `<button class="tc t${inf?.tier ?? 3} ${w.club === own() && own() >= 0 ? "own" : ""}" data-comp="${r.c}">${CUP}<span class="sub">${esc(compName(r.c))} ${r.y}</span><b>${esc(w.name)}</b><span class="sub">vor ${esc(teamInfo(r.r).name)}</span></button>`; }).join("")}</div></section>`).join("") + (list.length > 300 ? `<p class="sub">Die ersten 300 von ${nf.format(list.length)}. Grenze die Auswahl ein.</p>` : "") : `<div class="empty">Keine Titel mit diesen Filtern.</div>`;
-      const cnt = new Map(); for (const [r] of list) { const t = teamInfo(r.w); cnt.set(t.name, (cnt.get(t.name) || 0) + 1); }
+      const cnt = new Map(); for (const [r] of list) { const t = teamInfo(r.w); if (!t.unknown) cnt.set(t.name, (cnt.get(t.name) || 0) + 1); }
       const top = [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 12);
       $("kSide").innerHTML = `<h3>Meiste Titel in dieser Auswahl</h3>${recBars(top)}`;
     };
@@ -652,11 +672,26 @@
   }
 
   /* ---------- Awards ---------- */
+  // Auch Awards an ihren echten Preisträgern erkennen, falls die Nummern verschoben sind
+  function awardIds(a, y, c) {
+    const mine = new Map(), ck = (v) => (v >= 0 ? CL.uq[v] : v <= -100 ? -(-100 - v) - 1e10 : 0);
+    for (let i = 0; i < a.length; i++) { const id = a[i] & 0xffff; if (!mine.has(id)) mine.set(id, new Map()); mine.get(id).set(y[i], c.map((l) => ck(l[i]))); }
+    const score = (id, k) => { let n = 0, ok = 0; for (const [yr, ...v] of AWARD_FP[k]) { const m = mine.get(id).get(yr); if (!m) continue; n++; if (v.every((x, j) => x === m[j])) ok++; } return [ok, n]; };
+    const out = new Map(), used = new Set();
+    for (const id of mine.keys()) if (AWARD_FP[id]) { const [ok, n] = score(id, id); if (!n || ok / n >= 0.6) { out.set(id, id); used.add(id); } }
+    const open = Object.keys(AWARD_FP).map(Number).filter((k) => !used.has(k)), cand = [];
+    if (open.length) for (const id of mine.keys()) if (!out.has(id)) for (const k of open) { const [ok, n] = score(id, k); if (ok >= 3 && ok / n >= 0.75) cand.push([ok / n, ok, id, k]); }
+    cand.sort((p, q) => q[0] - p[0] || q[1] - p[1]);
+    for (const [, , id, k] of cand) if (!out.has(id) && !used.has(k)) { out.set(id, k); used.add(k); }
+    for (const id of mine.keys()) if (!out.has(id)) out.set(id, AWARD_NAMES[id] ? id + 1e6 : id);
+    return out;
+  }
   function buildAwards(o) {
     const a = I16(o.a), y = I16(o.y), w = [0, 1, 2].map((k) => Array.from(F64(o["w" + k]), (u) => (u < 0 ? u : P.byUid.get(u) ?? (T?.byUid.has(u) ? -10 - T.byUid.get(u) : -2)))), c = [0, 1, 2].map((k) => I32(o["c" + k])), n = [0, 1, 2].map((k) => I16(o["n" + k]));
     W = { by: new Map(), player: new Map(), start: S ? Math.min(...S.seasons) : +D.meta.date.slice(0, 4) };
+    const alias = awardIds(a, y, c);
     for (let i = 0; i < a.length; i++) {
-      const id = a[i] & 0xffff, row = { a: id, y: y[i], p: [0, 1, 2].map((k) => ({ who: w[k][i], club: c[k][i], nat: n[k][i] })) };
+      const id = alias.get(a[i] & 0xffff), row = { a: id, y: y[i], p: [0, 1, 2].map((k) => ({ who: w[k][i], club: c[k][i], nat: n[k][i] })) };
       if (row.p[0].who === -1) continue;
       const l = W.by.get(id); l ? l.push(row) : W.by.set(id, [row]);
       if (row.p[0].who >= 0) { const m = W.player.get(row.p[0].who); m ? m.push(row) : W.player.set(row.p[0].who, [row]); }
@@ -786,10 +821,10 @@
     const put = (m, k, v) => { const l = m.get(k); l ? l.push(v) : m.set(k, [v]); };
     for (let i = 0; i < G.n; i++) { if (G.h[i] >= 0) put(G.by, G.h[i], i); if (G.a[i] >= 0) put(G.by, G.a[i], i); G.key.set(`${G.d[i]}|${G.h[i]}|${G.a[i]}`, i); }
     TB = { n: t.n, c: I32(t.c), y: I16(t.y), club: I32(t.club), by: new Map(), club2: new Map() };
-    for (const k of ["p", "w", "d", "l", "gf", "ga"]) TB[k] = I16(t[k]);
+    for (const k of ["p", "w", "d", "l", "gf", "ga", "s"]) TB[k] = I16(t[k]);
     for (let i = 0; i < TB.n; i++) { put(TB.by, `${TB.c[i]}|${TB.y[i]}`, i); put(TB.club2, TB.club[i], i); }
     const pts = (i) => TB.w[i] * 3 + TB.d[i];
-    TB.by.forEach((l) => l.sort((a, b) => pts(b) - pts(a) || TB.gf[b] - TB.ga[b] - TB.gf[a] + TB.ga[a] || TB.gf[b] - TB.gf[a]));
+    TB.by.forEach((l) => l.sort((a, b) => pts(b) - pts(a) || TB.gf[b] - TB.ga[b] - TB.gf[a] + TB.ga[a] || TB.gf[b] - TB.gf[a] || CL.name[TB.club[a]].localeCompare(CL.name[TB.club[b]], "de")));
     prepReportScores();
   }
   const leagueCache = new Map();
@@ -799,7 +834,7 @@
     if (!TB || !C) return null;
     const k = cl + "|" + y; if (leagueCache.has(k)) return leagueCache.get(k);
     let best = null, n = -1;
-    for (const i of TB.club2.get(cl) || []) { if (TB.y[i] !== y || CONT.has(compInfo(TB.c[i])?.group)) continue; if (TB.p[i] > n) { n = TB.p[i]; best = TB.c[i]; } }
+    for (const i of TB.club2.get(cl) || []) { if (TB.y[i] !== y || CONT.has(compInfo(TB.c[i])?.group)) continue; if (TB.s[i] > n) { n = TB.s[i]; best = TB.c[i]; } }
     leagueCache.set(k, best); return best;
   }
   const TOP5 = new Set([11, 67, 32, 22, 16, 2000101095, 2000167898, 2000168606, 2000148115, 2000149107]);
@@ -807,10 +842,10 @@
   function inTop5(cl, y) {
     if (cl < 0) return false;
     if (!TB || !C) return TOP5_NATION.has(N[CL.nation[cl]]) && CL.rep[cl] >= 6500; // nur solange die Tabellen noch laden
-    const lg = leagueOf(cl, y); if (lg !== null) return TOP5.has(C.info[lg]?.[0]);
+    const lg = leagueOf(cl, y); if (lg !== null) return TOP5.has(+C.key.get(lg));
     const ys = (TB.club2.get(cl) || []).map((i) => TB.y[i]); // Saison ohne Tabelle: nächstliegende Saison
     if (!ys.length) return false;
-    const near = ys.reduce((a, b) => (Math.abs(b - y) < Math.abs(a - y) ? b : a)), l2 = leagueOf(cl, near); return l2 !== null && TOP5.has(C.info[l2]?.[0]);
+    const near = ys.reduce((a, b) => (Math.abs(b - y) < Math.abs(a - y) ? b : a)), l2 = leagueOf(cl, near); return l2 !== null && TOP5.has(+C.key.get(l2));
   }
   const clink = (i) => (i >= 0 ? `<button class="link cl" data-club="${i}">${esc(CL.name[i])}</button>` : "Vereinslos");
   function tableHtml(comp, y) {
@@ -821,7 +856,7 @@
   let lt = { comp: null, y: null };
   function leaguePanel(box) {
     if (!TB || !C) return void (box.innerHTML = pending("fixtures") || pending("competitions") ? missing("fixtures") : "");
-    const years = [...new Set(TB.y)].filter((y) => y >= (S ? Math.min(...S.seasons) : 0)).sort((a, b) => b - a);
+    const years = [...new Set(TB.y)].filter((y) => y >= (S?.seasons.length ? Math.min(...S.seasons) : 0) && y <= (D.meta.date.slice(5, 7) === "06" ? +D.meta.date.slice(0, 4) : seasonOf(D.meta.date))).sort((a, b) => b - a);
     if (!years.includes(lt.y)) lt.y = years.includes(S?.current) ? S.current : years[0];
     const og = own() >= 0 ? nat(CL.nation[own()]) : "", order = [og, "England", "Spanien", "Italien", "Deutschland", "Frankreich", "Europa"], gr = (g) => { const k = order.indexOf(g); return k < 0 ? 50 : k; };
     const ol = own() >= 0 ? leagueOf(own(), lt.y) : null;
