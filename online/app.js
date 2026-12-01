@@ -64,6 +64,9 @@
   // Den Leser schon laden, während der Startbildschirm zu sehen ist
   function prepare() { if (run) return; while (spare.length < (fast() ? 2 : 1)) { const w = makeWorker(); w.onerror = () => { const i = spare.indexOf(w); if (i >= 0) spare.splice(i, 1); }; spare.push(w); } }
   function showError(t) { $("progress").hidden = true; $("drop").hidden = false; $("error").hidden = false; $("error").textContent = t; }
+  // Für den Zähler der Online-Version: nur feste Angaben, nie Inhalte oder Fehlertexte
+  const tell = (detail) => window.dispatchEvent(new CustomEvent("scoutbuch", { detail }));
+  const kindOf = (t) => /Fehler ist aufgetreten|Fehler aufgetreten/.test(t) ? /\(([A-Za-z]{2,40})\)\.$/.exec(t)?.[1] || "sonstiges" : /kein Football/.test(t) ? "kein-save" : /Spielversion/.test(t) ? "version" : /beschädigt/.test(t) ? "beschaedigt" : /zu wenig Speicher/.test(t) ? "speicher" : /geändert/.test(t) ? "geaendert" : /geladen werden/.test(t) ? "leser-offline" : /abgestürzt/.test(t) ? "absturz" : "sonstiges";
   const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const pending = (p) => !!run && run.want.has(p);
   function stopRun() { if (!run) return; clearInterval(run.timer); run.workers.forEach((w) => w.terminate()); run = null; $("pill").hidden = true; }
@@ -91,7 +94,7 @@
       const open = GROUP[group].filter((p) => me.want.has(p));
       // Zu wenig Speicher für zwei Worker: später allein noch einmal
       if (me.tried[group] < 2 && (me.workers.size || me.want.size < Object.keys(PARTS).length)) me.queue.push(group);
-      else if (open.includes("players")) { stopRun(); return showError(text); }
+      else if (open.includes("players")) { stopRun(); tell({ type: "fehler", kind: kindOf(text) }); return showError(text); }
       else open.forEach((p) => { me.want.delete(p); me.failed.add(p); });
       next(me);
     };
@@ -113,6 +116,7 @@
     if (!me.opened) { stopRun(); return showError("Die Spieler konnten aus diesem Spielstand nicht gelesen werden."); }
     const failed = me.failed; stopRun(); lastFailed = failed;
     const entry = { v: CACHE_VERSION, readAt: Date.now(), data: D };
+    tell({ type: "fertig", game: D.meta.game, build: String(D.meta.build || "").split("+")[0], seconds: (Date.now() - me.started) / 1000, failed: failed.size });
     cachePut(entry); if (!failed.size) serverPut(entry).then((ok) => ok && note("Ergebnis im Ordner gespeichert. Auf deinen anderen Geräten öffnet es sich ohne Einlesen."));
     changed("ende");
   }
