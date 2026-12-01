@@ -10,7 +10,7 @@
   (() => { let t = null; try { t = localStorage.getItem("scoutbuch.theme"); } catch { /* gesperrt */ }
     document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); })();
 </script>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=0a78a394">
 </head>
 <body>
 <header class="top">
@@ -57,10 +57,10 @@
 <footer class="foot"><span id="saveInfo"></span></footer>
 <datalist id="dlClubs"></datalist>
 
-<script src="names.js"></script>
-<script src="roles.js"></script>
-<script src="reader.js"></script>
-<script src="worker.js"></script>
-<script src="app.js"></script>
+<script src="names.js?v=65dab0bf"></script>
+<script src="roles.js?v=7a9bbd51"></script>
+<script src="reader.js?v=b6a8cef1"></script>
+<script src="worker.js?v=bd0fe079"></script>
+<script src="app.js?v=2e1ba467"></script>
 </body>
 </html>
