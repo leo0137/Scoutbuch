@@ -1,6 +1,6 @@
 (() => {
   const PINS = { pyodide: "314.0.7", fmsave: "0.15.0" };
-  const CACHE_VERSION = 8;
+  const CACHE_VERSION = 9;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const nf = new Intl.NumberFormat("de-DE");
@@ -130,7 +130,7 @@
     } else if (PARTS[name]) { prep(name); changed(name); }
   }
   // Welche Ansicht muss neu gezeichnet werden, wenn ein Teil eintrifft?
-  const USES = { home: ["fixtures", "staff", "stats", "competitions", "ende"], statistik: ["stats", "fixtures", "competitions"], titel: ["competitions", "stats"], awards: ["awards", "stats", "staff"], staff: ["staff"], verein: ["fixtures", "staff", "stats", "competitions", "reports"] };
+  const USES = { home: ["fixtures", "staff", "stats", "competitions", "reports", "ende"], kader: ["fixtures", "competitions", "reports"], statistik: ["stats", "fixtures", "competitions"], titel: ["competitions", "stats"], awards: ["awards", "stats", "staff"], staff: ["staff"], verein: ["fixtures", "staff", "stats", "competitions", "reports"] };
   function changed(name) {
     if (!D || $("app").hidden || !USES[current]?.includes(name)) return;
     const busy = $("app").contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
@@ -158,9 +158,11 @@
     players() {
       const c = D.clubs, p = D.players; N = D.nations;
       CL = { ...c, uid: F64(c.uid), uq: F64(c.uq), nation: I16(c.nation), gender: U8(c.gender), rep: I16(c.rep) };
-      P = { ...p, uid: F64(p.uid), uniqueId: F64(p.uniqueId), club: I32(p.club), slot: I16(p.slot), age: U8(p.age), birth: I32(p.birth), nation: I16(p.nation), height: U8(p.height), ca: U8(p.ca), pa: U8(p.pa), rep: I16(p.rep), left: U8(p.left), right: U8(p.right), value: F64(p.value), wage: F64(p.wage), end: I32(p.end), loan: U8(p.loan), gender: U8(D.gender || p.gender) };
+      P = { ...p, uid: F64(p.uid), uniqueId: F64(p.uniqueId), club: I32(p.club), slot: I16(p.slot), age: U8(p.age), birth: I32(p.birth), nation: I16(p.nation), height: U8(p.height), ca: U8(p.ca), pa: U8(p.pa), rep: I16(p.rep), left: U8(p.left), right: U8(p.right), value: F64(p.value), wage: F64(p.wage), end: I32(p.end), loan: U8(p.loan), loanClub: I32(p.loanClub), loanEnd: I32(p.loanEnd), gender: U8(D.gender || p.gender) };
       P.pos = slice(p.pos, Uint8Array, p.count, p.posNames); P.attr = slice(p.attr, Uint8Array, p.count, p.attrNames); P.pers = slice(p.pers, Uint8Array, p.count, p.persNames);
-      P.lname = P.name.map(fold);
+      P.lname = P.name.map(fold); MK = VM = null; rosterKey = "";
+      const q = p.clause, qp = I32(q.p), qk = U8(q.k), qv = F64(q.v), qc = U8(q.c); P.clauses = new Map();
+      for (let n = 0; n < qp.length; n++) { const l = P.clauses.get(qp[n]), x = [qk[n], qv[n], qc[n]]; l ? l.push(x) : P.clauses.set(qp[n], [x]); }
       P.byId = new Map(); P.uniqueId.forEach((u, i) => P.byId.set(u, i));
       P.byUid = new Map(); P.uid.forEach((u, i) => P.byUid.set(u, i));
       P.main = P.lname.map((_, i) => POS.filter(([k]) => P.pos[k][i] >= 18).map(([, s]) => s).join(", "));
@@ -183,21 +185,21 @@
       T.byUid = new Map(); T.uid.forEach((u, i) => T.byUid.set(u, i));
     },
     awards() { W = null; if (D.awards) buildAwards(D.awards); },
-    competitions() { C = null; leagueCache.clear(); profCache.clear(); if (D.comps) buildComps(D.comps); },
+    competitions() { C = null; rosterKey = ""; leagueCache.clear(); profCache.clear(); if (D.comps) buildComps(D.comps); },
     fixtures() { prepGames(); profCache.clear(); },
-    reports() { prepReports(); profCache.clear(); },
+    reports() { MK = null; prepReports(); profCache.clear(); },
   };
   // Der Karrierebeginn kommt aus den Statistiken, Awards brauchen zusätzlich die Mitarbeiter.
   const ALSO = { stats: ["competitions", "awards"], staff: ["awards"] };
   function prep(name) { PREP[name](); (ALSO[name] || []).forEach((n) => PREP[n]()); }
 
   function open(data) {
-    D = data; S = T = C = W = G = TB = R = null; trail = []; lt = { comp: null, y: null };
+    D = data; kp = { slot: 0, h: 0, age: 32 }; S = T = C = W = G = TB = R = null; trail = []; lt = { comp: null, y: null };
     for (const n of ["players", "stats", "staff", "competitions", "awards", "fixtures", "reports"]) PREP[n]();
     $("dlClubs").innerHTML = [...new Set(CL.name)].filter(Boolean).map((i) => `<option value="${esc(i)}">`).slice(0, 30000).join("");
     screen(true); compare = []; tray();
     $("saveInfo").textContent = [D.meta.manager, D.meta.club, isoStr(D.meta.date), D.meta.game + " " + (D.meta.build || "").split("+")[0]].filter(Boolean).join(" · ") + ".";
-    const names = [["home", "Zentrale"], ["talente", "Talente"], ["spieler", "Spieler"], ["statistik", "Statistiken"], ["titel", "Trophäen"], ["awards", "Awards"], ["staff", "Mitarbeiter"], ["liste", "Shortlist"]];
+    const names = [["home", "Zentrale"], ["kader", "Kaderplaner"], ["talente", "Talente"], ["spieler", "Spieler"], ["statistik", "Statistiken"], ["titel", "Trophäen"], ["awards", "Awards"], ["staff", "Mitarbeiter"], ["liste", "Shortlist"]];
     $("tabs").innerHTML = names.map(([k, n]) => `<button data-v="${k}">${n}</button>`).join("");
     $("tabs").onclick = (e) => e.target.dataset.v && go(e.target.dataset.v);
     for (const f of [sf, kf, af, mf]) { delete f.first; delete f.preset; } sf.season = null;
@@ -266,6 +268,9 @@
     if (c("[data-star]")) return toggleStar(+c("[data-star]").dataset.star);
     if (c("[data-cmp]")) return toggleCmp(+c("[data-cmp]").dataset.cmp);
     if (c("[data-showcmp]")) return compareView();
+    if (c("[data-vs]")) { compare = c("[data-vs]").dataset.vs.split(",").map(Number); tray(); return compareView(); }
+    if (c("[data-sim]")) return playerDrawer(+c("[data-sim]").dataset.sim, "aehnlich");
+    if (c("[data-plan]")) { kp.slot = +c("[data-plan]").dataset.plan; kp.h = 0; return go("kader"); }
     if (c("textarea, select, input, summary")) return;
     if (c("[data-club]") && !c("[data-club]").matches("[data-player]")) { const b = c("[data-club]"); return closePalette(), openClub(+b.dataset.club, b.dataset.ctab); }
     if (c("[data-player]")) return closePalette(), playerDrawer(+c("[data-player]").dataset.player);
@@ -333,7 +338,7 @@
     const scor = new Map(); if (S && o >= 0) for (let i = 0; i < S.count; i++) if (S.season[i] === now && S.club[i] === o && S.kind[i] !== 3) { const r = scor.get(S.p[i]) || { p: S.p[i], g: 0, a: 0 }; r.g += S.goals[i]; r.a += S.assists[i]; scor.set(S.p[i], r); }
     const top = [...scor.values()].sort((a, b) => b.g + b.a - a.g - a.a).slice(0, 6);
     const gems = squad.filter((i) => P.age[i] <= 21).sort((a, b) => P.pa[b] - P.pa[a]).slice(0, 6);
-    const today = yearDays(), exp = squad.filter((i) => P.slot[i] === 0 && P.end[i] > today && P.end[i] < today + 400).sort((a, b) => P.ca[b] - P.ca[a]).slice(0, 6);
+    const pl = squad.length ? squadPlan(0) : null, needs = pl ? squadNeeds(pl).slice(0, 4) : [], exp = pl ? squadContracts().filter((x) => x.keep).slice(0, 3) : [];
     const big = C ? [1301394, 1301396, 22, 1301410, 11, 67, 32, 16].map((k) => C.idOf.get(String(k))).map((c) => [c, C.by.get(c)?.[0]]).filter((x) => x[1] && compInfo(x[0])).slice(0, 6) : [];
     const best = (() => { const r = []; for (let i = 0; i < P.count; i++) if (P.age[i] && P.age[i] <= 19 && P.gender[i] === 0 && P.club[i] !== o) r.push(i); return r.sort((a, b) => P.pa[b] - P.pa[a]).slice(0, 4); })();
     el.innerHTML = `<section class="hero turf"><div><p>${esc(D.meta.manager || "Karriere")} · ${isoStr(D.meta.date)}</p><h1>${own() >= 0 ? `<button class="link inv" data-club="${own()}">${esc(D.meta.club)}</button>` : "Ohne Verein"}</h1>${tb && place ? `<p>Platz ${place}, ${esc(compLabel(tb.comp))} ${seasonName(tb.year)}</p>` : ""}</div><div class="nums">${cur.length ? `<div><b>${w}–${d}–${cur.length - w - d}</b>Siege, Remis, Niederlagen</div><div><b>${num((100 * w) / cur.length)} %</b>Siegquote Saison</div>` : ""}${me >= 0 && games(me) ? `<div><b>${num(winPct(me), 1)} %</b>Siegquote gesamt</div>` : ""}${squad.length ? `<div><b>${squad.filter((i) => P.slot[i] === 0).length}</b>Spieler im Kader</div>` : ""}</div></section>
@@ -343,7 +348,7 @@
       ${D.next?.length ? `<section class="panel c4"><h3>Nächste Gegner</h3><ul class="list">${D.next.slice(0, 5).map((m) => `<li><div class="who">${m.oi >= 0 ? clink(m.oi) : esc(m.opp)}<div class="sub">${isoStr(m.d)} · ${m.h ? "Heim" : "Auswärts"} · ${esc(compLabel(m.c))}</div></div>${m.oi >= 0 ? `<button class="btn" data-club="${m.oi}" data-ctab="plan">Gegnerplan</button>` : ""}</li>`).join("")}</ul></section>` : ""}
       ${top.length ? `<section class="panel c4"><h3>Scorer der Saison</h3><ul class="list">${top.map((r, n) => prow(r.p, n + 1, `<span class="val" data-tip="${r.g} Tore, ${r.a} Vorlagen">${r.g + r.a}</span>`)).join("")}</ul></section>` : ""}
       ${gems.length ? `<section class="panel c4"><h3>Juwelen im eigenen Verein</h3><ul class="list">${gems.map((i, n) => prow(i, n + 1)).join("")}</ul></section>` : ""}
-      ${exp.length ? `<section class="panel c4"><h3>Verträge laufen bald aus</h3><ul class="list">${exp.map((i) => prow(i, 0, `<span class="sub">${dayStr(P.end[i])}</span>`)).join("")}</ul></section>` : ""}
+      ${needs.length || exp.length ? `<section class="panel c4"><div class="ph"><h3>Handlungsbedarf im Kader</h3><button class="btn" data-go="kader">Kaderplaner</button></div><ul class="list">${needs.map((x) => `<li data-plan="${x.k}"><div class="who"><button class="link" data-plan="${x.k}">${esc(x.t)}</button><div class="sub">${esc(x.w)}</div></div></li>`).join("")}${exp.map((x) => prow(x.i, 0, `<span class="sub">Vertrag bis ${dayStr(P.end[x.i])}</span>`)).join("")}</ul></section>` : ""}
       ${big.length ? `<section class="panel c4"><div class="ph"><h3>Amtierende Titelträger</h3><button class="btn" data-go="titel">Alle</button></div><ul class="list">${big.map(([c, r]) => `<li data-comp="${c}"><div class="who"><button class="link" data-comp="${c}">${esc(teamInfo(r.w).name)}</button><div class="sub">${esc(compInfo(c).name)} ${r.y}</div></div></li>`).join("")}</ul></section>` : ""}
       <section class="panel c8"><div class="ph"><h3>Die größten Talente der Welt bis 19</h3><button class="btn" data-go="talente">Je Position</button></div><div class="cards">${best.map((i) => pcard(i)).join("")}</div></section></div>`;
   };
@@ -391,17 +396,124 @@
     draw();
   };
 
+  /* ---------- Rollen, Prognose, Markt: gemeinsame Grundlage für Profil, Spielersuche, Schnäppchen und Kaderplaner ---------- */
+  const ROLE = new Map(ROLES.map((r) => [r.key, r])), rolesAt = (pos) => ROLES.filter((r) => r.pos.includes(pos));
+  const posShort = (k) => POS.find((p) => p[0] === k)[1], posFull = (k) => POS.find((p) => p[0] === k)[2];
+  const familiar = (v) => (v >= 18 ? 1 : 1 - (18 - v) * 0.012);
+  // Eignung in Prozent: gewichtetes Mittel der Attribute, auf fremder Position mit Abzug
+  function fit(i, role, pos) {
+    const r = ROLE.get(role); let s = 0, w = 3 * r.main.length + r.side.length;
+    for (const a of r.main) s += 3 * P.attr[a][i];
+    for (const a of r.side) s += P.attr[a][i];
+    if (r.foot && /[rl]$/.test(pos)) { s += 2 * (pos.endsWith("r") === (r.foot === "out") ? P.right : P.left)[i]; w += 2; }
+    return (5 * s / w) * familiar(P.pos[pos][i]);
+  }
+  const fitAny = (i, role, only) => { let b = 0; for (const k of ROLE.get(role).pos) if (!only?.length || only.includes(k)) b = Math.max(b, fit(i, role, k)); return b; };
+  function bestRoles(i, n) {
+    const bp = bestPos(i)[0], ps = POS.map((p) => p[0]).filter((k) => P.pos[k][i] >= 15 || k === bp), m = new Map();
+    for (const k of ps) for (const r of rolesAt(k)) { const v = fit(i, r.key, k), o = m.get(r.key); if (!o || v > o.v) m.set(r.key, { r, v, pos: k }); }
+    return [...m.values()].sort((a, b) => b.v - a.v).slice(0, n);
+  }
+  const fitBar = (name, v) => `<div class="ab"><span>${name}</span><i style="--v:${v}"></i><b>${num(v)}</b></div>`;
+  const ageAt = (i) => (P.birth[i] > -32768 ? (yearDays() - P.birth[i]) / 365.25 : P.age[i] + 0.5);
+  // Erwartete Fähigkeit in einigen Jahren, siehe GROWTH in roles.js
+  function project(i, years) {
+    const g = GROWTH[P.pos.gk[i] >= 15 ? "gk" : "field"], lastDown = Math.max(...Object.keys(g.down)); let ca = P.ca[i], a = ageAt(i), left = years;
+    while (left > 0.001) {
+      const st = Math.min(1, left), y = Math.max(16, Math.min(lastDown, Math.floor(a + st / 2)));
+      if (g.up[y] !== undefined) ca += Math.max(0, P.pa[i] - ca) * (1 - (1 - g.up[y]) ** st); else ca -= g.down[y] * st;
+      a += st; left -= st;
+    }
+    return ca;
+  }
+  const FIT_PER_CA = 0.27; // so viel steigt die Eignung je Punkt Fähigkeit, über alle Rollen gemessen
+  const lift = (i, years) => (years > 0 ? FIT_PER_CA * (project(i, years) - P.ca[i]) : 0);
+
+  const mine = (i) => own() >= 0 && (P.club[i] === own() || P.loanClub[i] === own());
+  const CLAUSE = { 0: "Ausstiegsklausel", 16: "Klausel für Vereine im Ausland", 17: "Klausel für höhere Ligen im Inland", 18: "Klausel für Vereine im Inland", 1: "Klausel bei Abstieg", 2: "Klausel ohne Aufstieg" };
+  // Klausel, die für den eigenen Verein gilt. Solche mit Bedingung zählen nicht.
+  function clauseFor(i) {
+    let v = NaN; const from = P.loanClub[i] >= 0 ? P.loanClub[i] : P.club[i], home = own() >= 0 && from >= 0 && CL.nation[from] === CL.nation[own()];
+    for (const [k, x, cond] of P.clauses.get(i) || []) if (!cond && (k === 0 || (own() >= 0 && (k === 16 && !home || k === 18 && home))) && !(x >= v)) v = x;
+    return v;
+  }
+  const price = (i) => { if (P.club[i] < 0) return 0; const c = clauseFor(i), v = P.value[i]; return Number.isNaN(v) ? c : c < v ? c : v; };
+  const priceText = (i) => { const v = price(i); return P.club[i] < 0 ? "ablösefrei" : Number.isNaN(v) ? "Wert unbekannt" : money(v); };
+  let MK = null, VM = null;
+  // Was der eigene Verein bekommen kann und was ihm hilft, beides aus Vereinen mit ähnlichem Ruf und dem eigenen Kader
+  function market() {
+    if (MK) return MK; const o = own(); if (o < 0) return (MK = { rep: Infinity, clubRep: Infinity, now: 0, later: 0, budget: "" });
+    const reps = [], ca = []; let span = 300;
+    for (; span <= 1500 && reps.length < 300; span += 300) { reps.length = 0; for (let i = 0; i < P.count; i++) if (P.club[i] >= 0 && P.slot[i] === 0 && P.gender[i] === CL.gender[o] && Math.abs(CL.rep[P.club[i]] - CL.rep[o]) <= span) reps.push(P.rep[i]); }
+    for (let i = 0; i < P.count; i++) if (P.club[i] === o && P.slot[i] === 0) ca.push(P.ca[i]);
+    reps.sort((a, b) => a - b); ca.sort((a, b) => b - a);
+    const left = D.finance?.budget;
+    return (MK = { rep: reps[Math.floor(reps.length * 0.9)] ?? Infinity, clubRep: CL.rep[o] + 400, now: (ca[Math.min(17, ca.length - 1)] ?? 0), later: (ca[Math.min(7, ca.length - 1)] ?? 0), budget: left > 0 ? Math.round(left / 1e5) / 10 || 0.1 : "" });
+  }
+  const daysLeft = (i) => (P.end[i] > -32768 ? P.end[i] - yearDays() : NaN);
+  const reach = (i) => { const m = market(); return P.rep[i] <= m.rep && (P.club[i] < 0 || CL.rep[P.club[i]] <= m.clubRep || daysLeft(i) < 200); };
+  const helps = (i) => { const m = market(); return P.ca[i] >= m.now || (P.age[i] <= 21 && P.pa[i] >= m.later + 5); };
+  const lineOf = (i) => { const k = bestPos(i)[0]; return k === "gk" ? 0 : /^(d[clr]|wb)/.test(k) ? 1 : /^(dm|m)/.test(k) ? 2 : 3; };
+  const cell = (g, l, a, c, p) => (((g * 4 + l) * 64 + a) * 64 + c) * 64 + p;
+  // Üblicher Marktwert: geometrisches Mittel von Spielern gleicher Art mit ähnlichem Alter, Können und Potenzial
+  function fair(i) {
+    if (!VM) { VM = { m: new Map(), memo: new Map() }; for (let k = 0; k < P.count; k++) { if (!(P.value[k] > 0) || P.club[k] < 0 || P.ca[k] < 40) continue; const key = cell(P.gender[k], lineOf(k), P.age[k], P.ca[k] >> 2, (P.pa[k] / 6) | 0), e = VM.m.get(key); if (e) { e[0] += Math.log(P.value[k]); e[1]++; } else VM.m.set(key, [Math.log(P.value[k]), 1]); } }
+    if (VM.memo.has(i)) return VM.memo.get(i);
+    const g = P.gender[i] === 2 ? 0 : P.gender[i], l = lineOf(i), c = P.ca[i] >> 2, p = (P.pa[i] / 6) | 0; let s = 0, n = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) { const e = VM.m.get(cell(g, l, P.age[i] + a, c + b, p + d)); if (e) { s += e[0]; n += e[1]; } }
+    const out = n >= 12 ? Math.exp(s / n) : NaN; VM.memo.set(i, out); return out;
+  }
+  function dealReasons(i) {
+    const r = [], d = daysLeft(i), c = clauseFor(i);
+    if (P.club[i] < 0) r.push("Vereinslos"); else if (c < P.value[i] || (Number.isNaN(P.value[i]) && c > 0)) r.push("Ausstiegsklausel");
+    if (P.club[i] >= 0 && d < 400) r.push(`Vertrag bis ${dayStr(P.end[i])}`);
+    if (P.loan[i]) r.push("! Verliehen, evtl. Kaufoption");
+    if (P.club[i] >= 0 && own() >= 0 && CL.rep[P.club[i]] < CL.rep[own()] - 1200) r.push("Kleinerer Verein");
+    if (P.age[i] < 18 && P.club[i] >= 0 && own() >= 0 && CL.nation[P.club[i]] !== CL.nation[own()]) r.push("! Unter 18, Wechsel evtl. gesperrt");
+    if (P.attr.injury_proneness[i] >= 15) r.push("! Verletzungsanfällig");
+    return r;
+  }
+
+  /* Ähnliche Spieler: Abstand der Attribute, gewichtet nach den besten Rollen des Vorbilds */
+  function similar(i, o) {
+    const gk = P.pos.gk[i] >= 15, w = new Map(), keys = Object.entries(ATTR).filter(([g]) => g !== "Verborgen" && (g === "Torwart") <= gk).flatMap(([, x]) => Object.keys(x)).filter((k) => P.attr[k] && k !== "eccentricity");
+    keys.forEach((k) => w.set(k, gk && ATTR.Technisch[k] ? 0.15 : 0.4)); for (const { r } of bestRoles(i, 3)) { r.main.forEach((k) => w.set(k, (w.get(k) || 0) + 1)); r.side.forEach((k) => w.set(k, (w.get(k) || 0) + 0.35)); }
+    const W2 = keys.map((k) => w.get(k)), A = keys.map((k) => P.attr[k]), sum = W2.reduce((a, b) => a + b, 0), nat0 = POS.map((p) => p[0]).filter((k) => P.pos[k][i] >= 18), ps = nat0.length ? nat0 : [bestPos(i)[0]], mine0 = A.map((a) => a[i]), pi = price(i), out = [];
+    for (let j = 0; j < P.count; j++) {
+      if (j === i || (P.gender[j] !== P.gender[i] && P.gender[j] !== 2 && P.gender[i] !== 2) || !ps.some((k) => P.pos[k][j] >= 15) || (P.pos.gk[j] >= 15) !== gk) continue;
+      if (o.mode === "jung" ? P.age[j] > 22 || P.age[j] >= P.age[i] || P.pa[j] < P.ca[i] - 6 : Math.abs(P.ca[j] - P.ca[i]) > 12) continue;
+      if (o.cheap && !(price(j) < pi) || o.reach && !reach(j) || o.ends && !(P.club[j] < 0 || daysLeft(j) < 400) || o.other && mine(j)) continue;
+      let m = 0, q = 0; for (let k = 0; k < A.length; k++) { const d = A[k][j] - mine0[k]; m += W2[k] * d; q += W2[k] * d * d; }
+      // Nachfolger: nur die Form des Profils zählt, nicht das heutige Niveau
+      const v = q / sum - (o.mode === "jung" ? (m / sum) ** 2 : 0); out.push([Math.sqrt(Math.max(0, v)), j]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.slice(0, 20).map(([d, j]) => { const df = keys.map((k, n) => [k, (A[n][j] - mine0[n]) * W2[n], A[n][j] - mine0[n]]).filter((x) => Math.abs(x[2]) >= 2).sort((a, b) => b[1] - a[1]), nm = (x) => attrName(x[0]); return { j, s: Math.max(0, 100 - 11 * d), plus: df.filter((x) => x[1] > 0).slice(0, 2).map(nm), minus: df.filter((x) => x[1] < 0).slice(-2).reverse().map(nm) }; });
+  }
+  const attrName = (k) => { for (const g of Object.values(ATTR)) if (g[k]) return g[k]; return k; };
+  let so = { mode: "gleich", cheap: false, reach: false, ends: false, other: true };
+  function similarTab(box, i) {
+    const tg = [["cheap", "Günstiger"], ["ends", "Vertrag endet bald"], ...(own() >= 0 ? [["reach", "Für mich erreichbar"], ["other", "Ohne eigene Spieler"]] : [])];
+    const l = similar(i, so);
+    box.innerHTML = `<div class="tools">${seg("simMode", [["gleich", "Gleich stark"], ["jung", "Nachfolger bis 22"]], so.mode, "Art")}<div class="chips">${tg.map(([k, n]) => `<button class="chip" data-st="${k}" aria-pressed="${so[k]}">${n}</button>`).join("")}</div></div>
+      <p class="sub">${so.mode === "jung" ? `Junge Spieler mit ähnlicher Verteilung der Stärken, deren Potenzial an die Fähigkeit von ${esc(P.name[i])} heranreicht.` : "Spieler auf denselben Positionen mit ähnlichen Werten. Wichtige Attribute der besten Rollen zählen stärker."}</p>
+      <ol class="list">${l.map((x, n) => `<li data-player="${x.j}"><span class="no">${n + 1}</span>${shirt(x.j)}<div class="who">${plink(x.j)}<div class="sub">${sline(x.j)} · ${priceText(x.j)}</div><div class="sub">${x.plus.length ? `<span class="good">besser: ${x.plus.join(", ")}</span>` : ""}${x.plus.length && x.minus.length ? " · " : ""}${x.minus.length ? `<span class="bad">schwächer: ${x.minus.join(", ")}</span>` : ""}</div></div><span class="sub">${P.ca[x.j]} / ${P.pa[x.j]}</span><span class="val" data-tip="Ähnlichkeit">${num(x.s)} %</span><span class="acts"><button class="cmp" data-vs="${i},${x.j}">Vergleichen</button>${star(x.j)}</span></li>`).join("") || `<li class="sub">Keine Treffer. Schalte oben einen Filter aus.</li>`}</ol>`;
+    onSeg("simMode", (v) => { so.mode = v; similarTab(box, i); });
+    box.querySelectorAll("[data-st]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); so[b.dataset.st] = !so[b.dataset.st]; similarTab(box, i); }));
+  }
+
   /* ---------- Spieler ---------- */
-  const F0 = () => ({ q: "", g: "0", ageA: "", ageB: "", caA: "", caB: "", paA: "", paB: "", nat: "", nat2: true, club: "", cn: "", pos: [], posMin: 15, valA: "", valB: "", wageB: "", endB: "", hA: "", hB: "", foot: "", status: "", attrs: [], sort: "pa", dir: -1, page: 0 });
+  const F0 = () => ({ q: "", g: "0", ageA: "", ageB: "", caA: "", caB: "", paA: "", paB: "", nat: "", nat2: true, club: "", cn: "", pos: [], posMin: 15, valA: "", valB: "", wageB: "", endB: "", hA: "", hB: "", foot: "", status: "", attrs: [], preset: "alle", role: "", fitA: "", reach: false, helps: false, usePrice: false, sort: "pa", dir: -1, page: 0 });
   let pf = F0();
   const yearDays = () => Math.round(new Date(D.meta.date + "T00:00:00Z") / 864e5);
+  const fixSort = () => { if (!psort().some((x) => x[0] === pf.sort) && !PCOLS.some((x) => x[0] === pf.sort)) { pf.sort = "pa"; pf.dir = -1; } };
   function filterPlayers() {
     const f = pf, q = fold(f.q.trim()), cq = fold(f.club.trim()), o = own(), now = yearDays();
     const n = (v) => (v === "" ? null : +v);
     const [aA, aB, cA, cB, pA, pB, vA, vB, wB, hA, hB] = [f.ageA, f.ageB, f.caA, f.caB, f.paA, f.paB, f.valA, f.valB, f.wageB, f.hA, f.hB].map(n);
     const clubOk = cq ? new Set(CL.name.map((x, i) => (fold(x).includes(cq) || fold(CL.full[i]).includes(cq) ? i : -1)).filter((i) => i >= 0)) : null;
-    const endMax = f.endB === "" ? null : now + +f.endB * 30.4;
-    const r = [];
+    const endMax = f.endB === "" ? null : now + +f.endB * 30.4, deal = f.preset === "deal", worth = deal || f.usePrice ? price : (i) => P.value[i], role = f.role ? ROLE.get(f.role) : null, rolePos = role ? role.pos.filter((k) => !f.pos.length || f.pos.includes(k)) : [], fA = n(f.fitA);
+    const r = []; FIT.clear();
     for (let i = 0; i < P.count; i++) {
       if (f.g !== "" && P.gender[i] !== +f.g) continue;
       if (aA != null && P.age[i] < aA || aB != null && P.age[i] > aB) continue;
@@ -411,7 +523,7 @@
       if (f.cn !== "" && (P.club[i] < 0 || CL.nation[P.club[i]] !== +f.cn)) continue;
       if (clubOk && !clubOk.has(P.club[i])) continue;
       if (f.pos.length && !f.pos.some((k) => P.pos[k][i] >= f.posMin)) continue;
-      if (vA != null && !(P.value[i] >= vA * 1e6) || vB != null && !(P.value[i] <= vB * 1e6)) continue;
+      if (vA != null && !(worth(i) >= vA * 1e6) || vB != null && !(worth(i) <= vB * 1e6)) continue;
       if (wB != null && !(P.wage[i] <= wB)) continue;
       if (endMax != null && !(P.end[i] > -32768 && P.end[i] <= endMax)) continue;
       if (hA != null && P.height[i] < hA || hB != null && P.height[i] > hB) continue;
@@ -419,9 +531,13 @@
       if (f.status === "free" && P.club[i] >= 0 || f.status === "loan" && !P.loan[i] || f.status === "own" && P.club[i] !== o || f.status === "other" && P.club[i] === o || f.status === "short" && !shortlist[P.uniqueId[i]]) continue;
       if (q && !P.lname[i].includes(q)) continue;
       if (f.attrs.some(([k, v]) => k && v && (P.attr[k] || P.pers[k])[i] < v)) continue;
+      if (role && !rolePos.some((k) => P.pos[k][i] >= f.posMin)) continue;
+      if (f.reach && !reach(i) || f.helps && !helps(i)) continue;
+      if (role) { const v = fitAny(i, f.role, f.pos); if (fA != null && v < fA) continue; FIT.set(i, v); }
+      if (deal) { if (f.status !== "own" && mine(i)) continue; const x = fair(i); if (!(x - price(i) >= Math.max(0.3 * x, 2e5))) continue; }
       r.push(i);
     }
-    return sortBy(r, PCOLS, f);
+    return sortBy(r, pcols(), f);
   }
   const PCOLS = [
     ["name", "Name", (i) => P.lname[i], plink], ["age", "Alter", (i) => P.age[i], (i) => P.age[i] || "–", 1], ["nat", "Nation", (i) => nat(P.nation[i]), (i) => esc(nat(P.nation[i]))],
@@ -429,6 +545,9 @@
     ["ca", "Fähigkeit", (i) => P.ca[i], (i) => P.ca[i], 1], ["pa", "Potenzial", (i) => P.pa[i], (i) => `<b>${P.pa[i]}</b>`, 1], ["gap", "Luft nach oben", (i) => P.pa[i] - P.ca[i], (i) => P.pa[i] - P.ca[i], 1],
     ["value", "Marktwert", (i) => P.value[i], (i) => money(P.value[i]), 1], ["wage", "Gehalt/Woche", (i) => P.wage[i], (i) => money(P.wage[i]), 1], ["end", "Vertrag bis", (i) => P.end[i], (i) => dayStr(P.end[i]), 1], ["height", "Größe", (i) => P.height[i], (i) => (P.height[i] ? P.height[i] + " cm" : "–"), 1],
   ];
+  const FIT = new Map(), saving = (i) => fair(i) - price(i);
+  // Zusätzliche Spalten nur, wenn eine Rolle oder die Schnäppchen-Liste gewählt ist
+  const pcols = () => [...PCOLS.slice(0, 5), ...(pf.role ? [["fit", `Eignung ${ROLE.get(pf.role).name}`, (i) => FIT.get(i), (i) => `<b>${num(FIT.get(i))} %</b>`, 1]] : []), ...(pf.preset === "deal" ? [["cost", "Preis", price, (i) => priceText(i), 1], ["fair", "Üblich", fair, (i) => money(fair(i)), 1], ["save", "Ersparnis", saving, (i) => `<b>${money(saving(i))}</b>`, 1]] : []), ...PCOLS.slice(5)];
   function sortBy(list, cols, f) {
     const c = cols.find((x) => x[0] === f.sort) || cols[0], g = c[2], d = f.dir;
     const keys = new Map(list.map((i) => [i, g(i)]));
@@ -462,12 +581,19 @@
   const attrOptions = (sel) => `<option value="">Attribut …</option>` + Object.entries({ ...ATTR, Charakter: PERS }).map(([g, o]) => `<optgroup label="${g}">${Object.entries(o).map(([k, n]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("");
   const RANGES = [["ageA", "ageB", "Alter", 14, 45], ["caA", "caB", "Aktuelle Fähigkeit", 0, 200], ["paA", "paB", "Potenzial", 0, 200], ["hA", "hB", "Größe (cm)", 150, 210]];
   const PSORT = [["pa", "Potenzial"], ["ca", "Fähigkeit"], ["gap", "Luft nach oben"], ["value", "Marktwert"], ["age", "Alter"], ["end", "Vertragsende"], ["wage", "Gehalt"], ["name", "Name"]];
+  const psort = () => [...(pf.preset === "deal" ? [["save", "Ersparnis"]] : []), ...(pf.role ? [["fit", "Eignung"]] : []), ...PSORT];
+  const roleOptions = (sel) => `<option value="">Alle</option>` + [["Tor", ["gk"]], ["Abwehr", ["dc", "dr"]], ["Mittelfeld", ["dm", "mc", "mr"]], ["Offensive", ["amc", "amr"]], ["Sturm", ["stc"]]].map(([g, ps], n, all) => { const before = all.slice(0, n).flatMap((x) => x[1]), l = ROLES.filter((r) => r.pos.some((k) => ps.includes(k)) && !r.pos.some((k) => before.includes(k))); return `<optgroup label="${g}">${l.map((r) => `<option value="${r.key}" ${r.key === sel ? "selected" : ""}>${r.name}</option>`).join("")}</optgroup>`; }).join("");
+  const pextra = (i) => (pf.role ? fitBar(ROLE.get(pf.role).name, FIT.get(i)) : "") + (pf.preset === "deal" ? `<div class="deal"><span><b>${priceText(i)}</b> statt etwa ${money(fair(i))}</span><span class="chips">${dealReasons(i).map((x) => `<span class="tag ${x[0] === "!" ? "t-mid" : ""}">${esc(x)}</span>`).join("")}</span></div>` : "");
   views.spieler = (el) => {
     const dual = ([a, b, n, lo, hi]) => `<div class="rng"><span class="lb">${n}<b data-out="${a}"></b></span><div class="dual"><input type="range" min="${lo}" max="${hi}" value="${pf[a] === "" ? lo : pf[a]}" data-lo="${a}" aria-label="${n} von"><input type="range" min="${lo}" max="${hi}" value="${pf[b] === "" ? hi : pf[b]}" data-hi="${b}" aria-label="${n} bis"></div></div>`;
-    el.innerHTML = `<div class="head"><div><h2>Spieler</h2><p id="pCount"></p></div><div class="tools"><label class="f">Sortieren<select id="pSort">${opt(PSORT, pf.sort)}</select></label><button class="btn" id="pDir" aria-label="Reihenfolge umkehren"></button>${seg("pMode", MODE, mode("spieler"), "Ansicht")}<button class="btn" id="pCsv">CSV</button></div></div>
+    el.innerHTML = `<div class="head"><div><h2>Spieler</h2><p id="pCount"></p></div><div class="tools"><label class="f">Sortieren<select id="pSort">${opt(psort(), pf.sort)}</select></label><button class="btn" id="pDir" aria-label="Reihenfolge umkehren"></button>${seg("pMode", MODE, mode("spieler"), "Ansicht")}<button class="btn" id="pCsv">CSV</button></div></div>
+      <div class="head">${seg("pPre", [["alle", "Alle Spieler"], ["deal", "Schnäppchen"]], pf.preset, "Auswahl")}<p class="sub" style="max-width:70ch">${pf.preset === "deal" ? "Spieler, die mindestens 30 % unter dem liegen, was ähnlich gute Spieler gleichen Alters und Potenzials sonst kosten. Die Ablöse kann über dem Marktwert liegen." : ""}</p></div>
       <div class="split"><div class="filters panel" id="pF">
         <label class="f">Name<input data-k="q" value="${esc(pf.q)}" placeholder="Spieler suchen"></label>
         <div class="f">Position<div class="pitch sm" id="pPitch">${POS.map(([k, s, full]) => `<button class="spot" style="left:${SPOTS[k][0]}%;top:${SPOTS[k][1]}%" data-chip="${k}" aria-label="${full}" aria-pressed="${pf.pos.includes(k)}">${s}</button>`).join("")}</div></div>
+        <label class="f">Rolle<select data-k="role">${roleOptions(pf.role)}</select></label>
+        ${pf.role ? `<label class="f">Eignung mindestens (%)<input type="number" data-k="fitA" min="0" max="100" value="${pf.fitA}" placeholder="egal"></label>` : ""}
+        ${own() >= 0 ? `<label class="chk"><input type="checkbox" data-k="reach" ${pf.reach ? "checked" : ""}>Für meinen Verein erreichbar</label><label class="chk"><input type="checkbox" data-k="helps" ${pf.helps ? "checked" : ""}>Hilft meinem Kader</label>` : ""}
         ${RANGES.slice(0, 3).map(dual).join("")}
         <label class="f">Geschlecht<select data-k="g">${opt(GENDER, pf.g)}</select></label>
         <label class="f">Nationalität<select data-k="nat">${nationOptions(pf.nat)}</select></label>
@@ -476,7 +602,7 @@
         <details ${pf.more ? "open" : ""} id="pMore"><summary>Weitere Filter</summary>
         <label class="f">Verein<input data-k="club" list="dlClubs" value="${esc(pf.club)}" placeholder="Verein suchen"></label>
         <label class="f">Spielt in<select data-k="cn">${nationOptions(pf.cn)}</select></label>
-        <div class="f">Marktwert (Mio.)<span class="pair"><input type="number" data-k="valA" value="${pf.valA}" placeholder="von" aria-label="Marktwert von"><input type="number" data-k="valB" value="${pf.valB}" placeholder="bis" aria-label="Marktwert bis"></span></div>
+        <div class="f">${pf.preset === "deal" || pf.usePrice ? "Preis" : "Marktwert"} (Mio.)<span class="pair"><input type="number" data-k="valA" value="${pf.valA}" placeholder="von" aria-label="Marktwert von"><input type="number" data-k="valB" value="${pf.valB}" placeholder="bis" aria-label="Marktwert bis"></span></div>
         <label class="f">Gehalt pro Woche bis<input type="number" data-k="wageB" value="${pf.wageB}" placeholder="egal"></label>
         <label class="f">Vertrag endet in höchstens (Monate)<input type="number" data-k="endB" value="${pf.endB}" placeholder="egal"></label>
         ${dual(RANGES[3])}
@@ -492,32 +618,35 @@
       for (const [a, b, n, lo, hi] of RANGES) if (pf[a] !== "" || pf[b] !== "") add(a + "," + b, `${n} ${pf[a] === "" ? lo : pf[a]}–${pf[b] === "" ? hi : pf[b]}`);
       pf.pos.forEach((k) => add("pos:" + k, POS.find((p) => p[0] === k)[2])); if (pf.nat !== "") add("nat", nat(+pf.nat)); if (pf.cn !== "") add("cn", `Spielt in ${nat(+pf.cn)}`); if (pf.club) add("club", `Verein: ${pf.club}`);
       if (pf.status) add("status", el.querySelector("[data-k=status]").selectedOptions[0].text); if (pf.foot) add("foot", el.querySelector("[data-k=foot]").selectedOptions[0].text);
-      if (pf.valA !== "" || pf.valB !== "") add("valA,valB", `Wert ${pf.valA || 0}–${pf.valB === "" ? "∞" : pf.valB} Mio.`); if (pf.wageB !== "") add("wageB", `Gehalt bis ${pf.wageB}`); if (pf.endB !== "") add("endB", `Vertrag ≤ ${pf.endB} Monate`); if (pf.attrs.some((a) => a[0])) add("attrs", "Mindestwerte");
+      if (pf.valA !== "" || pf.valB !== "") add("valA,valB", `${pf.preset === "deal" || pf.usePrice ? "Preis" : "Wert"} ${pf.valA || 0}–${pf.valB === "" ? "∞" : pf.valB} Mio.`); if (pf.wageB !== "") add("wageB", `Gehalt bis ${pf.wageB}`); if (pf.endB !== "") add("endB", `Vertrag ≤ ${pf.endB} Monate`); if (pf.attrs.some((a) => a[0])) add("attrs", "Mindestwerte");
+      if (pf.role) add("role,fitA", ROLE.get(pf.role).name + (pf.fitA !== "" ? ` ab ${pf.fitA} %` : "")); if (pf.reach) add("reach", "Erreichbar"); if (pf.helps) add("helps", "Hilft meinem Kader");
       $("pChips").innerHTML = c.map(([k, t]) => `<button class="chip x" data-rm="${k}">${esc(t)}</button>`).join("") + (c.length > 1 ? `<button class="chip" data-rm="*">Alles zurücksetzen</button>` : "");
     };
     const draw = (keep) => {
       if (!keep) pf.page = 0; rows = filterPlayers(); ranges(); chips();
-      $("pCount").textContent = `${nf.format(rows.length)} von ${nf.format(P.count)} Spielern`; $("pDir").textContent = pf.dir < 0 ? "Absteigend ↓" : "Aufsteigend ↑"; if (PSORT.some((x) => x[0] === pf.sort)) $("pSort").value = pf.sort;
-      if (mode("spieler") === "tabelle") $("pT").innerHTML = table(PCOLS, rows, pf, { star: (i) => i, own: (i) => P.club[i] === own() && own() >= 0 });
-      else { const size = 24, pages = Math.max(1, Math.ceil(rows.length / size)); pf.page = Math.min(pf.page, pages - 1); $("pT").innerHTML = rows.length ? `<div class="cards">${rows.slice(pf.page * size, (pf.page + 1) * size).map((i) => pcard(i)).join("")}</div>` + pager(pf, pages) : `<div class="empty">Keine Treffer. Entferne oben einen Filter.</div>`; }
+      $("pCount").textContent = `${nf.format(rows.length)} von ${nf.format(P.count)} Spielern`; $("pDir").textContent = pf.dir < 0 ? "Absteigend ↓" : "Aufsteigend ↑"; if (psort().some((x) => x[0] === pf.sort)) $("pSort").value = pf.sort;
+      if (mode("spieler") === "tabelle") $("pT").innerHTML = table(pcols(), rows, pf, { star: (i) => i, own: (i) => P.club[i] === own() && own() >= 0 });
+      else { const size = 24, pages = Math.max(1, Math.ceil(rows.length / size)); pf.page = Math.min(pf.page, pages - 1); $("pT").innerHTML = rows.length ? `<div class="cards">${rows.slice(pf.page * size, (pf.page + 1) * size).map((i) => pcard(i, pextra(i))).join("")}</div>` + pager(pf, pages) : `<div class="empty">Keine Treffer. Entferne oben einen Filter.</div>`; }
     };
     const drawAttrs = () => ($("pAttrs").innerHTML = pf.attrs.map(([k, v], n) => `<span class="attrRow"><select data-a="${n}" aria-label="Attribut">${attrOptions(k)}</select><input type="number" min="1" max="20" data-av="${n}" value="${v}" aria-label="Mindestwert"></span>`).join(""));
     let t; const later = () => { clearTimeout(t); t = setTimeout(draw, 160); };
     $("pF").oninput = (e) => {
       const d = e.target.dataset;
       if (d.lo || d.hi) { const r = RANGES.find((x) => x[0] === d.lo || x[1] === d.hi), A = el.querySelector(`[data-lo=${r[0]}]`), B = el.querySelector(`[data-hi=${r[1]}]`); if (+A.value > +B.value) d.lo ? (A.value = B.value) : (B.value = A.value); pf[r[0]] = +A.value === r[3] ? "" : A.value; pf[r[1]] = +B.value === r[4] ? "" : B.value; ranges(); }
+      else if (d.k === "role") { pf.role = e.target.value; pf.fitA = ""; pf.page = 0; if (pf.role) { pf.sort = "fit"; pf.dir = -1; } fixSort(); const y = scrollY; go("spieler"); scrollTo(0, y); return; }
       else if (d.k) pf[d.k] = e.target.type === "checkbox" ? e.target.checked : d.k === "posMin" ? +e.target.value : e.target.value;
       else if (d.a) pf.attrs[d.a][0] = e.target.value; else if (d.av) pf.attrs[d.av][1] = +e.target.value; else return;
       later();
     };
     $("pPitch").onclick = (e) => { const b = e.target.closest("[data-chip]"); if (!b) return; const k = b.dataset.chip, at = pf.pos.indexOf(k); at < 0 ? pf.pos.push(k) : pf.pos.splice(at, 1); b.setAttribute("aria-pressed", at < 0); draw(); };
-    $("pChips").onclick = (e) => { const k = e.target.dataset.rm; if (!k) return; const base = F0(); if (k === "*") pf = { ...base, sort: pf.sort, dir: pf.dir }; else if (k.startsWith("pos:")) pf.pos = pf.pos.filter((x) => x !== k.slice(4)); else k.split(",").forEach((x) => (pf[x] = base[x])); go("spieler"); };
+    $("pChips").onclick = (e) => { const k = e.target.dataset.rm; if (!k) return; const base = F0(); if (k === "*") pf = { ...base, sort: pf.sort, dir: pf.dir, preset: pf.preset }; else if (k.startsWith("pos:")) pf.pos = pf.pos.filter((x) => x !== k.slice(4)); else k.split(",").forEach((x) => (pf[x] = base[x])); fixSort(); go("spieler"); };
+    onSeg("pPre", (v) => { const b = market().budget; pf = v === "deal" ? { ...F0(), preset: "deal", g: own() >= 0 && CL.gender[own()] < 2 ? String(CL.gender[own()]) : "0", valB: b === "" ? "" : String(b), status: "other", reach: own() >= 0, helps: own() >= 0, sort: "save", dir: -1 } : F0(); go("spieler"); });
     $("pMore").ontoggle = () => (pf.more = $("pMore").open);
     $("pAdd").onclick = () => { pf.attrs.push(["", 12]); drawAttrs(); };
     $("pSort").onchange = (e) => { pf.sort = e.target.value; pf.dir = ["name", "age", "end"].includes(pf.sort) ? 1 : -1; draw(); };
     $("pDir").onclick = () => { pf.dir *= -1; draw(); };
     onSeg("pMode", (v) => { store.set("scoutbuch.mode.spieler", v); draw(); });
-    $("pCsv").onclick = () => csv("spieler.csv", CSVP, rows);
+    $("pCsv").onclick = () => csv("spieler.csv", [...CSVP, ...(pf.role ? [["Eignung " + ROLE.get(pf.role).name, (i) => Math.round(FIT.get(i))]] : []), ...(pf.preset === "deal" ? [["Preis", price], ["Üblich", (i) => Math.round(fair(i))], ["Ersparnis", (i) => Math.round(saving(i))]] : [])], rows);
     bindTable($("pT"), pf, draw); drawAttrs(); draw();
   };
 
@@ -1129,10 +1258,170 @@
       onSeg("vWhere", (v) => { vf.where = v; vf.shown = 15; vBody(el, cl, y, mine); }); if ($("vMore")) $("vMore").onclick = () => { vf.shown += 20; vBody(el, cl, y, mine); };
     } else {
       const sq = []; for (let i = 0; i < P.count; i++) if (P.club[i] === cl && P.slot[i] <= 0) sq.push(i); sq.sort((a, b) => P.ca[b] - P.ca[a]);
-      el.innerHTML = sq.length ? `<div class="cards">${sq.slice(0, 60).map((i) => pcard(i)).join("")}</div>` : `<div class="empty">Keine Spieler bekannt.</div>`;
+      el.innerHTML = sq.length ? `${mine ? `<div><button class="btn primary" data-go="kader">Zum Kaderplaner</button></div>` : ""}<div class="cards">${sq.slice(0, 60).map((i) => pcard(i)).join("")}</div>` : `<div class="empty">Keine Spieler bekannt.</div>`;
     }
     el.querySelectorAll("[data-vt]").forEach((b) => (b.onclick = () => { vf.tab = b.dataset.vt; go("verein"); }));
   }
+
+  /* ---------- Kaderplaner ---------- */
+  let kp = { slot: 0, h: 0, age: 32 };
+  function planStore() { const all = store.get("scoutbuch.plan", {}), k = own() >= 0 ? CL.uq[own()] : "", p = all[k] || {}; return { tactic: "", roles: {}, out: [], renew: false, list: true, budget: null, ...p, save() { const a = store.get("scoutbuch.plan", {}), { save, ...rest } = this; a[k] = rest; store.set("scoutbuch.plan", a); } }; }
+  const TKEY = (code) => BIT[code & 15][0];
+  // Taktiken: zuerst die gespeicherten aus dem Spiel mit ihren Rollen, dann die meistgenutzte, dann Standardformationen
+  function tacticList() {
+    const out = [];
+    (D.ownTactics || []).forEach((t, n) => {
+      if (t.slots?.length !== 11) return; const b = t.slots.map((s) => BIT[s[0]] ? s[0] : undefined); if (b.some((x) => x === undefined)) return;
+      const cnt = {}, seen = {}; b.forEach((x) => (cnt[x] = (cnt[x] || 0) + 1));
+      // Das Spiel führt die Plätze von rechts nach links
+      const code = b.map((x) => { const k = (seen[x] = (seen[x] || 0) + 1) - 1; return SIDE_X[x] !== undefined || !x ? x : x + 16 * (cnt[x] === 1 ? 0 : cnt[x] === 2 ? [2, 1][k] : [2, 0, 1][k] ?? 0); });
+      out.push({ key: "t:" + t.name, name: t.name || "Taktik " + (n + 1), slots: t.slots.map((s, k) => { const pos = TKEY(code[k]), known = ROLE_GAME[s[1]], op = BIT[s[2]] ? BIT[s[2]][0] : null, ok = ROLE_GAME[s[3]]; return { code: code[k], pos, role: known && ROLE.get(known).pos.includes(pos) ? known : ok && ROLE.get(ok).pos.includes(pos) ? ok : ROLE_OF[pos], known: !!(known || ok), out: op && op !== pos ? { pos: op, role: ok && ROLE.get(ok).pos.includes(op) ? ok : ROLE_OF[op] } : null }; }) });
+    });
+    const std = (key, name, codes) => ({ key, name, slots: codes.map((c) => ({ code: c, pos: TKEY(c), role: ROLE_OF[TKEY(c)], known: false, out: null })) });
+    const f = own() >= 0 ? formations(own(), S?.current ?? null)[0] || formations(own(), null)[0] : null;
+    if (f && !out.length) out.push(std("f", `${f.name} (meistgenutzt)`, f.slots));
+    for (const [n, c] of Object.entries(STD)) out.push(std("s:" + n, n, c));
+    return out;
+  }
+  const summers = () => { const d = D.meta.date, y0 = +d.slice(0, 4) + (d.slice(5) >= "07-01" ? 1 : 0); return [0, 1, 2].map((n) => y0 + n); };
+  const cutDay = (y) => Math.round(Date.UTC(y, 6, 1) / 864e5);
+  function pool(h, ps, renew) {
+    const o = own(), cut = h ? cutDay(h) : 0, out = new Set(ps.out), r = [];
+    for (let i = 0; i < P.count; i++) {
+      const here = P.club[i] === o, away = P.loanClub[i] === o && !here, inc = ps.list && shortlist[P.uniqueId[i]]?.stage === "2" && !here && !away;
+      if (!(here || away || inc) || out.has(P.uniqueId[i])) continue;
+      if (here && P.loan[i] && h && P.loanEnd[i] < cut) continue;
+      if (away && (!h || P.loanEnd[i] >= cut)) continue;
+      if (h && !inc && !P.loan[i] && !renew && P.end[i] > -32768 && P.end[i] < cut) continue;
+      if (h && away && !renew && P.end[i] > -32768 && P.end[i] < cut) continue;
+      r.push(i);
+    }
+    return r;
+  }
+  const LOW = -1000;
+  function slotScore(i, s, years) {
+    if (P.pos[s.pos][i] < 8 || (s.pos === "gk") !== (P.pos.gk[i] >= 10)) return LOW;
+    let v = fit(i, s.role, s.pos); if (s.out && ROLE_OF[s.out.pos]) v = 0.65 * v + 0.35 * fit(i, s.out.role, s.out.pos);
+    return v + lift(i, years);
+  }
+  const yearsTo = (h) => (h ? (cutDay(h) - yearDays()) / 365.25 : 0);
+  // Als Ersatz (twice) darf ein Spieler zwei Positionen absichern, wenn er dort deutlich besser ist als der nächste
+  function eleven(slots, list, years, taken, twice) {
+    const c = list.filter((i) => !taken.has(i)), n = c.length; if (!n) return slots.map(() => null);
+    const sc = slots.map((s) => c.map((i) => slotScore(i, s, years))), cost = sc.map((r) => [...r.map((v) => -v), ...(twice ? r.map((v) => 3 - v) : []), ...slots.map(() => 900)]);
+    return assign(cost).map((j, k) => { const x = j % n; return j >= 0 && j < n * (twice ? 2 : 1) && sc[k][x] > LOW ? { p: c[x], v: sc[k][x] } : null; });
+  }
+  let rosterKey = "", roster = new Map();
+  // Vergleich mit der Liga: je Verein der k-beste Spieler auf der Position in derselben Rolle
+  function leagueClubs() {
+    const o = own(); if (!TB || !C) return null; let y = S?.current ?? seasonOf(D.meta.date), lg = leagueOf(o, y); if (lg === null) lg = leagueOf(o, --y); if (lg === null) return null;
+    const l = (TB.by.get(`${lg}|${y}`) || []).map((i) => TB.club[i]); if (l.length < 6) return null;
+    const key = `${lg}|${y}`; if (rosterKey !== key) { rosterKey = key; roster = new Map(l.map((c) => [c, []])); for (let i = 0; i < P.count; i++) if (P.slot[i] <= 0 && roster.has(P.club[i])) roster.get(P.club[i]).push(i); }
+    return { name: compLabel(lg), clubs: l.filter((c) => c !== o) };
+  }
+  function squadPlan(h, renew = null) {
+    const ps = planStore(), all = tacticList(), t = all.find((x) => x.key === ps.tactic) || all[0], slots = t.slots.map((s, k) => { const r = ps.roles[t.key]?.[k]; return { ...s, ...(r && ROLE.get(r)?.pos.includes(s.pos) ? { role: r, set: true } : {}), k }; });
+    const yrs = yearsTo(h), list = pool(h, ps, renew ?? ps.renew), taken = new Set(), take = (l) => (l.forEach((x) => x && taken.add(x.p)), l);
+    const first = take(eleven(slots, list, yrs, taken)), second = take(eleven(slots, list, yrs, taken, true)), third = eleven(slots, list, yrs, taken), lg = leagueClubs();
+    const info = slots.map((s, k) => {
+      const a = first[k], b = second[k], nth = slots.filter((x, n) => x.pos === s.pos && n !== k && (first[n]?.v ?? LOW) > (a?.v ?? LOW)).length; let rank = null;
+      if (lg && a) { const v = lg.clubs.map((c) => roster.get(c).filter((i) => P.pos[s.pos][i] >= 15).map((i) => slotScore(i, s, 0)).sort((x, y) => y - x)[nth]).filter((x) => x !== undefined).sort((x, y) => y - x); if (v.length >= 5) rank = { r: v.filter((x) => x > a.v).length + 1, n: v.length + 1, med: v[v.length >> 1] }; }
+      const age = a ? ageAt(a.p) + yrs : 0, end = a ? daysLeft(a.p) : NaN, tags = [];
+      if (!a) tags.push(["bad", "Unbesetzt"]);
+      if (rank) rank.r > rank.n * 0.67 ? tags.push(["bad", "Verstärken"]) : rank.r <= Math.ceil(rank.n / 4) ? tags.push(["good", "Stark"]) : 0;
+      if (a && !b) tags.push(["bad", "Kein Ersatz"]); else if (a && b && a.v - b.v > 7) tags.push(["mid", "Ersatz schwach"]);
+      if (a && mine(a.p) && !P.loan[a.p] && end < 400 && (!h || ps.renew)) tags.push(["mid", "Vertrag endet"]);
+      if (a && P.loan[a.p] && P.club[a.p] === own()) tags.push(["mid", "Nur geliehen"]);
+      if (a && age >= (s.pos === "gk" ? 35 : 32)) tags.push(["mid", `${Math.floor(age)} Jahre`]);
+      return { a, b, c: third[k], rank, tags, level: tags.some((x) => x[0] === "bad") ? "bad" : tags.some((x) => x[0] === "mid") ? "mid" : "good" };
+    });
+    return { ps, all, t, slots, yrs, list, info, lg, h };
+  }
+  const slotName = (pl, k) => { const s = pl.slots[k], same = pl.slots.filter((x) => x.pos === s.pos), n = s.code >> 4; return posFull(s.pos) + (same.length > 1 ? (n === 1 ? " links" : n === 2 ? " rechts" : " Mitte") : ""); };
+  function squadNeeds(pl) {
+    const out = [];
+    pl.info.forEach((x, k) => {
+      const n = slotName(pl, k);
+      if (!x.a) return out.push({ k, s: 100, t: `${n}: unbesetzt`, w: pl.h ? "Zu diesem Zeitpunkt steht niemand unter Vertrag, der hier spielen kann." : "Niemand im Kader kann hier spielen." });
+      if (x.rank && x.rank.r > x.rank.n * 0.67) out.push({ k, s: 40 + 2 * (x.rank.med - x.a.v), t: `${n} verstärken`, w: `${P.name[x.a.p]} liegt mit ${num(x.a.v)} % auf Platz ${x.rank.r} von ${x.rank.n} (${pl.lg.name}), üblich sind ${num(x.rank.med)} %.` });
+      if (!x.b) out.push({ k, s: 45, t: `${n}: kein Ersatz`, w: `Hinter ${P.name[x.a.p]} ist niemand übrig, der die Position spielen kann.` });
+      else if (x.a.v - x.b.v > 7) out.push({ k, s: 15 + x.a.v - x.b.v, t: `${n}: Ersatz fällt ab`, w: `${P.name[x.b.p]} liegt ${num(x.a.v - x.b.v)} Punkte hinter ${P.name[x.a.p]}.` });
+      const age = ageAt(x.a.p) + pl.yrs; if (age >= (pl.slots[k].pos === "gk" ? 35 : 32)) out.push({ k, s: 18 + (age - 32) * 3, t: `${n}: Nachfolger aufbauen`, w: `${P.name[x.a.p]} ist ${pl.h ? "dann " : ""}${Math.floor(age)}. Feldspieler bauen ab 32 im Schnitt 7 bis 12 Fähigkeitspunkte im Jahr ab${pl.slots[k].pos === "gk" ? ", Torwarte etwas später" : ""}.` });
+    });
+    return out.sort((a, b) => b.s - a.s);
+  }
+  // Wer bleiben soll, misst sich am Kader des Sommers, in dem der Vertrag endet, wenn alle verlängern würden
+  function squadContracts() {
+    const l = [], sm = summers(), plans = new Map(), rolesIn = (h) => { if (!plans.has(h)) { const m = new Map(); squadPlan(h, true).info.forEach((x) => [x.a, x.b, x.c].forEach((y, n) => { if (y && !(m.get(y.p) <= n)) m.set(y.p, n); })); plans.set(h, m); } return plans.get(h); };
+    for (let i = 0; i < P.count; i++) if (P.club[i] === own() && !P.loan[i] && P.slot[i] === 0 && daysLeft(i) < 400) l.push({ i, role: rolesIn(sm.find((y) => cutDay(y) > P.end[i]) ?? sm[1]).get(i) });
+    return l.sort((a, b) => (a.role ?? 9) - (b.role ?? 9) || P.end[a.i] - P.end[b.i]).map((x) => ({ ...x, keep: ((x.role ?? 9) <= 1 && P.age[x.i] < (P.pos.gk[x.i] >= 15 ? 39 : 35)) || (P.age[x.i] <= 21 && P.pa[x.i] >= market().now) }));
+  }
+  function candidates(pl, k, budget, n) {
+    const s = pl.slots[k], cap = budget === "" || budget == null ? Infinity : budget * 1e6, g = CL.gender[own()], r = [];
+    for (let i = 0; i < P.count; i++) {
+      if (P.pos[s.pos][i] < 15 || mine(i) || (P.gender[i] !== g && P.gender[i] !== 2) || P.age[i] > kp.age || !P.age[i] || P.ca[i] < 30) continue;
+      if (!(price(i) <= cap) || !reach(i)) continue;
+      r.push([slotScore(i, s, pl.yrs), i]);
+    }
+    return r.sort((a, b) => b[0] - a[0]).slice(0, n);
+  }
+  views.kader = (el) => {
+    if (own() < 0) return void (el.innerHTML = `<div class="head"><div><h2>Kaderplaner</h2></div></div><div class="empty">In diesem Spielstand hast du keinen Verein.</div>`);
+    const sm = summers(); if (kp.h && !sm.includes(kp.h)) kp.h = 0;
+    let pl = squadPlan(kp.h); const ps = pl.ps; if (kp.slot > 10) kp.slot = 0;
+    const fin = D.finance, budget = () => ps.budget ?? market().budget;
+    el.innerHTML = `<div class="head"><div><h2>Kaderplaner</h2><p>${fin ? `Transferbudget ${money(fin.budget)} · Gehälter ${money(fin.wages)} von ${money(fin.wageBudget)} pro Woche (Stand ${isoStr(fin.month)})` : "Klicke auf eine Position für Tiefe und Verstärkungen."}</p></div>
+      <div class="tools"><label class="f">Taktik<select id="kT">${opt(pl.all.map((t) => [t.key, t.name]), pl.t.key)}</select></label><div class="f">Zeitpunkt${seg("kH", [["0", "Heute"], ...sm.map((y) => [y, "Sommer " + y])], kp.h, "Zeitpunkt")}</div></div></div>
+      <div class="chips"><button class="chip" id="kRenew" aria-pressed="${ps.renew}">Auslaufende Verträge verlängern</button><button class="chip" id="kList" aria-pressed="${ps.list}" data-tip="Spieler aus der Spalte Verpflichten der Shortlist zählen schon zum Kader">Geplante Zugänge einrechnen</button>${ps.out.filter((u) => P.byId.has(u)).map((u) => `<button class="chip x" data-back="${u}" data-tip="Wieder einplanen">Ausgeplant: ${esc(P.name[P.byId.get(u)])}</button>`).join("")}</div>
+      <div class="talent"><div style="display:grid;gap:12px"><div class="pitch plan" id="kPitch"></div><p class="sub">Die Zahl ist die Eignung für die Rolle in Prozent${kp.h ? `, hochgerechnet auf Juli ${kp.h}` : ""}. Grün: gut besetzt, Gelb: Vertrag, Alter oder Ersatz beachten, Rot: Handlungsbedarf.</p><section class="panel" id="kNeeds"></section></div><div style="display:grid;gap:18px" id="kSide"></div></div>
+      <div class="grid" id="kMore"></div>`;
+    const tag = (x) => `<span class="tag t-${x[0]}">${x[1]}</span>`;
+    const draw = () => {
+      $("kPitch").innerHTML = `<span class="mid-line"></span>` + pl.slots.map((s, k) => { const x = pl.info[k]; return `<button class="spot l-${x.level}" style="left:${slotX(s.code, pl.slots.map((q) => q.code))}%;top:${Math.min(89, BIT[s.code & 15][2])}%" data-slot="${k}" aria-pressed="${k === kp.slot}" data-tip="${esc(x.tags.map((q) => q[1]).join(", ") || "Gut besetzt")}"><b>${BIT[s.code & 15][1]}</b>${x.a ? `<span class="pa">${num(x.a.v)}</span><span class="pl">${esc(P.name[x.a.p])}</span><span class="pl two">${x.b ? esc(P.name[x.b.p]) : "kein Ersatz"}</span>` : `<span class="pa">–</span><span class="pl">unbesetzt</span>`}</button>`; }).join("");
+      side();
+    };
+    const side = () => {
+      const k = kp.slot, s = pl.slots[k], x = pl.info[k], where = new Map(); pl.info.forEach((q, n) => { if (q.a) where.set(q.a.p, [n, 0]); if (q.b && !where.has(q.b.p)) where.set(q.b.p, [n, 1]); });
+      const depth = pl.list.map((i) => [slotScore(i, s, pl.yrs), i]).filter((q) => q[0] > LOW && P.pos[s.pos][q[1]] >= 10).sort((a, b) => b[0] - a[0]).slice(0, 6), cand = candidates(pl, k, budget(), 8), start = x.a?.v;
+      const place = (i) => { const w = where.get(i); if (!w) return ""; return w[0] === k ? (w[1] ? "Ersatz" : "Startelf") : `${w[1] ? "Ersatz" : "Startelf"} ${BIT[pl.slots[w[0]].code & 15][1]}`; };
+      const ctr = (i) => P.loan[i] && P.club[i] === own() ? `geliehen bis ${dayStr(P.loanEnd[i])}` : !mine(i) ? "geplanter Zugang" : P.loan[i] ? `verliehen bis ${dayStr(P.loanEnd[i])}` : `Vertrag bis ${dayStr(P.end[i])}`;
+      $("kSide").innerHTML = `<section class="panel"><div class="ph"><h3>${esc(slotName(pl, k))}</h3><span class="chips">${x.tags.map(tag).join("") || tag(["good", "Gut besetzt"])}</span></div>
+        <div class="tools"><label class="f">Rolle<select id="kRole">${opt(rolesAt(s.pos).map((r) => [r.key, r.name]), s.role)}</select></label><span class="sub">${s.out ? `Ohne Ball ${posFull(s.out.pos)} (${ROLE.get(s.out.role).name}), zählt zu einem Drittel.` : s.set ? "Von dir gewählt." : s.known ? "Rolle aus deiner Taktik." : "Standardrolle, hier anpassen."}</span></div>
+        ${x.rank ? `<p>${x.a ? esc(P.name[x.a.p]) : ""}: <b>Platz ${x.rank.r} von ${x.rank.n}</b> auf dieser Position (${esc(pl.lg.name)}${kp.h ? ", gemessen am heutigen Niveau" : ""}).</p>` : ""}
+        <ul class="list">${depth.map(([v, i]) => `<li data-player="${i}">${shirt(i, BIT[s.code & 15][1])}<div class="who">${plink(i)} <span class="tag">${place(i) || "Reserve"}</span><div class="sub">${P.age[i]} J. · ${P.ca[i]} / ${P.pa[i]} · ${ctr(i)}</div></div><span class="val">${num(v)}</span>${mine(i) ? `<button class="cmp" data-out="${P.uniqueId[i]}" data-tip="Aus der Planung nehmen, zum Beispiel bei einem Verkauf">Ausplanen</button>` : star(i)}</li>`).join("") || `<li class="sub">Niemand im Kader spielt diese Position.</li>`}</ul></section>
+        <section class="panel"><div class="ph"><h3>Mögliche Verstärkungen</h3><span class="acts">${x.a ? `<button class="btn" data-sim="${x.a.p}">Ähnlich wie ${esc(P.name[x.a.p].split(" ").at(-1))}</button>` : ""}<button class="btn" id="kAll">Alle anzeigen</button></span></div>
+        <div class="tools"><label class="f">Preis bis (Mio.)<input type="number" id="kBud" min="0" step="0.5" value="${budget()}" placeholder="egal"></label><label class="f">Höchstalter<input type="number" id="kAge" min="15" max="45" value="${kp.age}"></label></div>
+        <ul class="list">${cand.map(([v, i]) => `<li data-player="${i}">${shirt(i, BIT[s.code & 15][1])}<div class="who">${plink(i)}<div class="sub">${sline(i)}</div><div class="sub">${priceText(i)}${clauseFor(i) < P.value[i] ? " (Klausel)" : ""} · ${P.ca[i]} / ${P.pa[i]}</div></div><span class="val">${num(v)}</span>${start !== undefined ? `<span class="${Math.round(v - start) > 0 ? "good" : Math.round(v - start) < 0 ? "bad" : "sub"}" data-tip="Unterschied zu ${esc(P.name[x.a.p])}">${Math.round(v - start) > 0 ? "+" : Math.round(v - start) < 0 ? "−" : "±"}${num(Math.abs(Math.round(v - start)))}</span>` : ""}<span class="acts">${star(i)}</span></li>`).join("") || `<li class="sub">Niemand unter dieser Grenze. Erhöhe den Preis.</li>`}</ul>${cand.length && start !== undefined && cand[0][0] <= start ? `<p>Unter diesem Preis ist niemand besser als ${esc(P.name[x.a.p])}. Das sind die nächstbesten.</p>` : ""}
+        <p class="sub">Nur Spieler, die vom Ruf her zu deinem Verein passen. Der Preis ist der Marktwert oder eine Klausel, die für dich gilt. Die Ablöse kann darüber liegen.</p></section>`;
+      $("kRole").onchange = (e) => { (ps.roles[pl.t.key] ||= {})[k] = e.target.value; ps.save(); pl = squadPlan(kp.h); draw(); more(); };
+      $("kBud").onchange = (e) => { ps.budget = e.target.value === "" ? "" : +e.target.value; ps.save(); side(); };
+      $("kAge").onchange = (e) => { kp.age = +e.target.value || 45; side(); };
+      $("kAll").onclick = () => { const b = budget(); pf = { ...F0(), g: String(CL.gender[own()]), role: s.role, pos: [s.pos], valB: b === "" ? "" : String(b), ageB: String(kp.age), status: "other", reach: true, usePrice: true, sort: "fit", dir: -1 }; go("spieler"); };
+    };
+    const more = () => {
+      const needs = squadNeeds(pl), con = squadContracts(), used = new Set(); pl.info.forEach((x) => [x.a, x.b, x.c].forEach((y) => y && used.add(y.p)));
+      const sur = pl.list.filter((i) => P.club[i] === own() && P.slot[i] === 0 && !P.loan[i] && !used.has(i) && P.age[i] > 20).sort((a, b) => (P.value[b] || 0) - (P.value[a] || 0)).slice(0, 8);
+      const last = sm.at(-1), later = squadPlan(last, true), rise = later.info.map((x, k) => [x.a, k]).filter(([a]) => a && mine(a.p) && P.age[a.p] <= 21 && !pl.info.some((q) => q.a?.p === a.p));
+      $("kNeeds").innerHTML = `<h3>Handlungsbedarf${kp.h ? ` im Sommer ${kp.h}` : ""}</h3>${needs.slice(0, 7).map((x) => `<button class="rec need ${x.s >= 40 ? "warn" : "up"}" data-need="${x.k}"><b>${esc(x.t)}</b><span>${esc(x.w)}</span></button>`).join("") || `<p class="sub">Keine Schwachstelle gefunden.</p>`}`;
+      $("kMore").innerHTML = `<section class="panel c4"><h3>Verträge bis ${dayStr(yearDays() + 400)}</h3><ul class="list">${con.slice(0, 12).map((x) => `<li data-player="${x.i}">${shirt(x.i)}<div class="who">${plink(x.i)}<div class="sub">${dayStr(P.end[x.i])} · ${x.role === 0 ? "Startelf" : x.role === 1 ? "Ersatz" : "Reserve"} · ${money(P.wage[x.i])} pro Woche</div></div><span class="tag t-${x.keep ? "bad" : "mid"}">${x.keep ? "Verlängern" : "Auslaufen lassen"}</span></li>`).join("") || `<li class="sub">Keine auslaufenden Verträge.</li>`}</ul></section>
+        <section class="panel c4"><h3>Überzählig</h3><ul class="list">${sur.map((i) => `<li data-player="${i}">${shirt(i)}<div class="who">${plink(i)}<div class="sub">${P.age[i]} J. · ${money(P.wage[i])} pro Woche</div></div><span class="sub">${priceText(i)}</span></li>`).join("") || `<li class="sub">Alle Profis werden gebraucht.</li>`}</ul><p class="sub">Profis über 20, die auf keiner Position unter die besten drei kommen. Verkaufen oder verleihen.</p></section>
+        ${rise.length ? `<section class="panel c4"><h3>Rückt bis ${last} nach</h3><ul class="list">${rise.map(([a, k]) => `<li data-player="${a.p}">${shirt(a.p)}<div class="who">${plink(a.p)}<div class="sub">${P.age[a.p]} J. · ${P.ca[a.p]} / ${P.pa[a.p]}</div></div><span class="sub">${esc(posFull(later.slots[k].pos))}</span></li>`).join("")}</ul><p class="sub">Eigene Spieler bis 21, die dann nach der Hochrechnung in der Startelf stehen.</p></section>` : ""}
+        <p class="sub c12">Die Hochrechnung nutzt die Entwicklung von mehreren Tausend Spielern aus drei Spielständen und ist ein Mittelwert. Einsatzzeiten, Training und Verletzungen können sie stark verändern. Die Rollengewichtung ist eine eigene, nicht die des Spiels.</p>`;
+    };
+    el.onclick = (e) => {
+      const c = (q) => e.target.closest(q), sl = c("[data-slot]"), nd = c("[data-need]"), ot = c("[data-out]"), bk = c("[data-back]");
+      if (sl) { kp.slot = +sl.dataset.slot; draw(); $("kPitch").querySelector(`[data-slot="${kp.slot}"]`)?.focus({ preventScroll: true }); if (innerWidth < 1000) $("kSide").scrollIntoView({ block: "start" }); }
+      else if (nd) { kp.slot = +nd.dataset.need; draw(); $("kPitch").scrollIntoView({ block: "center" }); }
+      else if (ot) { e.stopPropagation(); ps.out.push(+ot.dataset.out); ps.save(); again(); }
+      else if (bk) { ps.out = ps.out.filter((u) => u !== +bk.dataset.back); ps.save(); again(); }
+    };
+    const again = () => { const y = scrollY; go("kader"); scrollTo(0, y); };
+    $("kT").onchange = (e) => { ps.tactic = e.target.value; ps.save(); again(); };
+    onSeg("kH", (v) => { kp.h = +v; again(); });
+    $("kRenew").onclick = () => { ps.renew = !ps.renew; ps.save(); again(); };
+    $("kList").onclick = () => { ps.list = !ps.list; ps.save(); again(); };
+    draw(); more();
+  };
 
   /* ---------- Detail ---------- */
   let lastFocus = null;
@@ -1145,24 +1434,24 @@
     return `<svg class="chart radar" viewBox="0 0 360 300" role="img" aria-label="Stärkenprofil">${[0.25, 0.5, 0.75, 1].map((r) => `<polygon class="web" points="${poly(() => r)}"/>`).join("")}${list.map((i, s) => { const v = axes(i); return `<polygon class="shape" style="fill:var(--s${s + 1});stroke:var(--s${s + 1})" points="${poly((k) => v[k][1] / 20)}"/>`; }).join("")}${A.map(([name], k) => { const [x, y] = pt(k, 1.19); return `<text x="${x}" y="${y + 4}" text-anchor="${Math.abs(x - cx) < 12 ? "middle" : x > cx ? "start" : "end"}">${name}</text>`; }).join("")}${list.map((i, s) => axes(i).map(([name, v], k) => { const [x, y] = pt(k, v / 20); return `<circle cx="${x}" cy="${y}" r="5" fill="var(--s${s + 1})" stroke="var(--card)" stroke-width="2" data-tip="${esc(list.length > 1 ? P.name[i] + "\n" : "")}${name}: ${num(v, 1)} von 20"/>`; }).join("")).join("")}</svg>`;
   }
   const abar = (n, v, max = 20, neutral) => `<div class="ab"><span>${n}</span><i style="--v:${(100 * v) / max};${neutral ? "--col:var(--draw)" : ""}"></i><b>${v}</b></div>`;
-  function playerDrawer(i) {
+  function playerDrawer(i, tab = "profil") {
     const gk = P.pos.gk[i] >= 15, groups = Object.entries(ATTR).filter(([g]) => gk || g !== "Torwart"), bp = bestPos(i);
     let all = 0, below = 0; const a = P.pos[bp[0]]; for (let k = 0; k < P.count; k++) if (a[k] >= 18 && P.gender[k] === P.gender[i]) { all++; if (P.ca[k] < P.ca[i]) below++; }
     const rows = (S?.byP.get(i) || []).slice().sort((x, y) => S.season[y] - S.season[x] || S.kind[x] - S.kind[y]), seasons = [...new Set(rows.map((r) => S.season[r]))];
     const stats = seasons.map((y) => { const tot = blankRow(), rs = rows.filter((r) => S.season[r] === y); rs.filter((r) => S.kind[r] !== 3).forEach((r) => add(tot, r)); return `<section class="panel" style="background:var(--raise);box-shadow:none"><div class="ph"><h3>${seasonName(y)}</h3><span class="sub">${[...tot.clubs].map((c) => esc(club(c))).join(", ")}</span></div>${kv([["Spiele", tot.apps], ["Tore", tot.goals], ["Vorlagen", tot.assists], ["Note", num(rat(tot), 2)], ["Minuten", nf.format(tot.min)], ["xG", num(tot.xg, 1)]])}<div class="sub">${rs.map((r) => { const x = blankRow(); add(x, r); return `${KIND.find((k) => k[0] === String(S.kind[r]))[1]}${S.club[r] >= 0 && S.kind[r] !== 3 ? ` (${esc(club(S.club[r]))})` : ""}: ${x.apps} Spiele, ${x.goals} Tore, Note ${num(rat(x), 2)}`; }).join("<br>")}</div></section>`; }).join("");
     const entry = shortlist[P.uniqueId[i]], aw = W?.player.get(i);
-    const tabs = { profil: `<div class="two"><div>${radar([i])}</div><div style="display:grid;gap:20px">${kv([["Marktwert", money(P.value[i])], ["Gehalt pro Woche", money(P.wage[i])], ["Vertrag bis", dayStr(P.end[i])], ["Geboren", dayStr(P.birth[i])], ["Größe", P.height[i] ? P.height[i] + " cm" : "–"], ["Fuß links / rechts", `${P.left[i]} / ${P.right[i]}`], ...(P.loan[i] ? [["Ausgeliehen von", esc(P.loanFrom[i] || "–")]] : []), ["ID im Spiel", P.uniqueId[i] || "–"]])}<div><h3>Positionen</h3><div class="chips" style="margin-top:8px">${POS.map(([k, s, f]) => [s, f, P.pos[k][i]]).filter((x) => x[2] >= 10).sort((x, y) => y[2] - x[2]).map(([s, f, v]) => `<span class="chip" data-tip="${f}: ${v} von 20">${s} ${v}</span>`).join("")}</div></div>${all > 50 ? `<p>Stärker als <b>${num((100 * below) / all)} %</b> der ${nf.format(all)} Spieler, deren natürliche Position ${bp[2]} ist.</p>` : ""}${aw ? `<div><h3>Awards</h3><div class="chips" style="margin-top:8px">${aw.filter((r) => AWARD_NAMES[r.a]).sort((x, y) => y.y - x.y).map((r) => `<button class="chip" data-award="${r.a}">${esc(awardName(r.a))} ${r.y}</button>`).join("")}${aw.some((r) => !AWARD_NAMES[r.a]) ? `<span class="sub">und ${aw.filter((r) => !AWARD_NAMES[r.a]).length} weitere ohne Namen</span>` : ""}</div></div>` : ""}${entry ? `<label class="f">Notiz<textarea class="note" id="dNote">${esc(entry.note)}</textarea></label>` : ""}</div></div>`,
+    const tabs = { profil: `<div class="two"><div>${radar([i])}</div><div style="display:grid;gap:20px">${kv([["Marktwert", money(P.value[i])], ...(Number.isNaN(fair(i)) ? [] : [["Üblich für ähnliche Spieler", money(fair(i))]]), ...(P.clauses.get(i) || []).map(([k, v, c]) => [CLAUSE[k] + (c ? " (mit Bedingung)" : ""), money(v)]), ["Gehalt pro Woche", money(P.wage[i])], ["Vertrag bis", dayStr(P.end[i])], ["Geboren", dayStr(P.birth[i])], ["Größe", P.height[i] ? P.height[i] + " cm" : "–"], ["Fuß links / rechts", `${P.left[i]} / ${P.right[i]}`], ...(P.loan[i] ? [["Ausgeliehen von", esc(P.loanFrom[i] || "–")]] : []), ["ID im Spiel", P.uniqueId[i] || "–"]])}<div><h3>Beste Rollen</h3><div style="margin-top:8px">${bestRoles(i, 5).map((x) => fitBar(`${x.r.name} <span class="sub">${posShort(x.pos)}</span>`, x.v)).join("")}</div></div><div><h3>Positionen</h3><div class="chips" style="margin-top:8px">${POS.map(([k, s, f]) => [s, f, P.pos[k][i]]).filter((x) => x[2] >= 10).sort((x, y) => y[2] - x[2]).map(([s, f, v]) => `<span class="chip" data-tip="${f}: ${v} von 20">${s} ${v}</span>`).join("")}</div></div>${all > 50 ? `<p>Stärker als <b>${num((100 * below) / all)} %</b> der ${nf.format(all)} Spieler, deren natürliche Position ${bp[2]} ist.</p>` : ""}${aw ? `<div><h3>Awards</h3><div class="chips" style="margin-top:8px">${aw.filter((r) => AWARD_NAMES[r.a]).sort((x, y) => y.y - x.y).map((r) => `<button class="chip" data-award="${r.a}">${esc(awardName(r.a))} ${r.y}</button>`).join("")}${aw.some((r) => !AWARD_NAMES[r.a]) ? `<span class="sub">und ${aw.filter((r) => !AWARD_NAMES[r.a]).length} weitere ohne Namen</span>` : ""}</div></div>` : ""}${entry ? `<label class="f">Notiz<textarea class="note" id="dNote">${esc(entry.note)}</textarea></label>` : ""}</div></div>`,
       attribute: `<div class="attrs">${groups.map(([g, o]) => `<div><h3>${g}</h3>${Object.entries(o).filter(([k]) => P.attr[k]).map(([k, n]) => abar(n, P.attr[k][i], 20, ["injury_proneness", "dirtiness", "eccentricity"].includes(k))).join("")}</div>`).join("")}<div><h3>Charakter</h3>${Object.entries(PERS).filter(([k]) => P.pers[k]?.[i]).map(([k, n]) => abar(n, P.pers[k][i], 20, k === "controversy")).join("")}</div></div>`,
-      saisons: stats || `<div class="empty">Keine Einsätze seit Karrierebeginn.</div>` };
-    drawer(`<div class="mh turf">${shirt(i, bp[1])}<div class="who"><h2>${esc(P.name[i])} ${star(i)}</h2><p>${P.age[i]} Jahre · ${esc([nat(P.nation[i]), ...(P.nation2[i] || []).map(nat)].join(" / "))} · ${clink(P.club[i])}</p></div>${ring(i)}<span class="acts"><button class="btn" data-cmp="${i}">Vergleichen</button><button class="btn" data-close>Schließen</button></span></div><div class="mb"><div>${seg("dTab", [["profil", "Profil"], ["attribute", "Attribute"], ["saisons", "Saisons"]], "profil", "Bereich")}</div><div id="dBody" style="display:grid;gap:16px"></div></div>`);
-    const show = (k) => { $("dBody").innerHTML = tabs[k]; const n = $("dNote"); if (n) n.oninput = () => { entry.note = n.value; store.set("scoutbuch.shortlist", shortlist); }; };
-    onSeg("dTab", show); show("profil");
+      saisons: stats || `<div class="empty">Keine Einsätze seit Karrierebeginn.</div>`, aehnlich: (box) => similarTab(box, i) };
+    drawer(`<div class="mh turf">${shirt(i, bp[1])}<div class="who"><h2>${esc(P.name[i])} ${star(i)}</h2><p>${P.age[i]} Jahre · ${esc([nat(P.nation[i]), ...(P.nation2[i] || []).map(nat)].join(" / "))} · ${clink(P.club[i])}</p></div>${ring(i)}<span class="acts"><button class="btn" data-cmp="${i}">Vergleichen</button><button class="btn" data-close>Schließen</button></span></div><div class="mb"><div>${seg("dTab", [["profil", "Profil"], ["attribute", "Attribute"], ["saisons", "Saisons"], ["aehnlich", "Ähnliche Spieler"]], tab, "Bereich")}</div><div id="dBody" style="display:grid;gap:16px"></div></div>`);
+    const show = (k) => { if (typeof tabs[k] === "function") return tabs[k]($("dBody")); $("dBody").innerHTML = tabs[k]; const n = $("dNote"); if (n) n.oninput = () => { entry.note = n.value; store.set("scoutbuch.shortlist", shortlist); }; };
+    onSeg("dTab", show); show(tab);
   }
   function compareView() {
     const [a, b] = compare, gk = P.pos.gk[a] >= 15 || P.pos.gk[b] >= 15, same = P.pos.gk[a] >= 15 === P.pos.gk[b] >= 15;
     const line = (n, x, y, fmt = (v) => v, less) => { const w = x === y || Number.isNaN(x) || Number.isNaN(y) ? 0 : (x > y) !== !!less ? 1 : 2; return `<div style="display:grid;grid-template-columns:1fr minmax(110px,auto) 1fr;gap:14px;padding:4px 0"><span style="text-align:right;font-weight:${w === 1 ? 700 : 400}">${fmt(x)}${w === 1 ? " ◀" : ""}</span><span class="sub" style="text-align:center">${n}</span><span style="font-weight:${w === 2 ? 700 : 400}">${w === 2 ? "▶ " : ""}${fmt(y)}</span></div>`; };
     const cur = (i) => { const t = blankRow(); (S?.byP.get(i) || []).filter((r) => S.season[r] === S.current && S.kind[r] !== 3).forEach((r) => add(t, r)); return t; }, A = cur(a), B = cur(b);
-    drawer(`<div class="mh turf"><div class="who"><h2>${esc(P.name[a])} gegen ${esc(P.name[b])}</h2><p>${esc(club(P.club[a]))} · ${esc(club(P.club[b]))}</p></div><button class="btn" data-close>Schließen</button></div><div class="mb"><div class="legend"><span><i style="background:var(--s1)"></i>${esc(P.name[a])}</span><span><i style="background:var(--s2)"></i>${esc(P.name[b])}</span></div><div class="two"><div>${same ? radar([a, b]) : `<p class="sub">Torwart und Feldspieler haben verschiedene Profile, deshalb gibt es hier kein Netzdiagramm.</p>`}</div><div>${line("Fähigkeit", P.ca[a], P.ca[b])}${line("Potenzial", P.pa[a], P.pa[b])}${line("Alter", P.age[a], P.age[b], (v) => v, true)}${line("Marktwert", P.value[a], P.value[b], money)}${line("Gehalt/Woche", P.wage[a], P.wage[b], money, true)}${line("Spiele Saison", A.apps, B.apps)}${line("Tore", A.goals, B.goals)}${line("Vorlagen", A.assists, B.assists)}${line("Note", rat(A), rat(B), (v) => num(v, 2))}</div></div><div class="attrs">${Object.entries(ATTR).filter(([g]) => g !== "Verborgen" && (gk || g !== "Torwart")).map(([g, o]) => `<div><h3>${g}</h3>${Object.entries(o).filter(([k]) => P.attr[k]).map(([k, n]) => line(n, P.attr[k][a], P.attr[k][b])).join("")}</div>`).join("")}</div></div>`);
+    drawer(`<div class="mh turf"><div class="who"><h2>${esc(P.name[a])} gegen ${esc(P.name[b])}</h2><p>${esc(club(P.club[a]))} · ${esc(club(P.club[b]))}</p></div><button class="btn" data-close>Schließen</button></div><div class="mb"><div class="legend"><span><i style="background:var(--s1)"></i>${esc(P.name[a])}</span><span><i style="background:var(--s2)"></i>${esc(P.name[b])}</span></div><div class="two"><div>${same ? radar([a, b]) : `<p class="sub">Torwart und Feldspieler haben verschiedene Profile, deshalb gibt es hier kein Netzdiagramm.</p>`}</div><div>${line("Fähigkeit", P.ca[a], P.ca[b])}${line("Potenzial", P.pa[a], P.pa[b])}${line("Alter", P.age[a], P.age[b], (v) => v, true)}${line("Marktwert", P.value[a], P.value[b], money)}${line("Gehalt/Woche", P.wage[a], P.wage[b], money, true)}${same ? [...new Set([...bestRoles(a, 2), ...bestRoles(b, 2)].map((x) => x.r.key))].map((k) => line(ROLE.get(k).name, Math.round(fitAny(a, k)), Math.round(fitAny(b, k)), (v) => v + " %")).join("") : ""}${line("Spiele Saison", A.apps, B.apps)}${line("Tore", A.goals, B.goals)}${line("Vorlagen", A.assists, B.assists)}${line("Note", rat(A), rat(B), (v) => num(v, 2))}</div></div><div class="attrs">${Object.entries(ATTR).filter(([g]) => g !== "Verborgen" && (gk || g !== "Torwart")).map(([g, o]) => `<div><h3>${g}</h3>${Object.entries(o).filter(([k]) => P.attr[k]).map(([k, n]) => line(n, P.attr[k][a], P.attr[k][b])).join("")}</div>`).join("")}</div></div>`);
   }
   function staffDrawer(i) {
     const g = games(i), lim = (a) => (["authority", "adaptability", "working_with_youngsters"].includes(a) ? 20 : 100), nw = T.now.w[i] >= 0 ? T.now.w[i] + T.now.d[i] + T.now.l[i] : 0;
