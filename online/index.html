@@ -10,7 +10,7 @@
   (() => { let t = null; try { t = localStorage.getItem("scoutbuch.theme"); } catch { /* gesperrt */ }
     document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); })();
 </script>
-<link rel="stylesheet" href="style.css?v=0a78a394">
+<link rel="stylesheet" href="style.css?v=fe8647e7">
 </head>
 <body>
 <header class="top">
@@ -19,6 +19,7 @@
   <div class="right">
     <span id="pill" class="pill" role="status" hidden></span>
     <button id="findBtn" class="btn" hidden>Suchen<kbd>Strg K</kbd></button>
+    <button id="gfxBtn" class="btn" hidden>FM-Bilder verbinden</button>
     <button id="theme" class="btn" aria-label="Helles oder dunkles Design">Hell/Dunkel</button>
     <button id="newSave" class="btn" hidden>Anderer Spielstand</button>
   </div>
@@ -44,6 +45,7 @@
   <div class="notes">
     <p><b>Dein Spielstand wird nicht hochgeladen.</b> Er wird in deinem Browser gelesen und bleibt auf deinem Rechner. Aus dem Netz kommen nur diese Seite und der Leser (von jsDelivr und PyPI).</p>
     <p><b>Wo liegt der Spielstand?</b> Meist unter <code>Dokumente\Sports Interactive\Football Manager 27\games</code>. Läuft das Spiel noch, lade besser eine Kopie.</p>
+    <p><b>Gesichter und Wappen:</b> Hast du in Football Manager Gesichter- oder Logopakete installiert, zeigt das Scoutbuch sie an. Wähle dafür oben „FM-Bilder verbinden“ und deinen Ordner graphics (Chrome oder Edge). Die Bilder bleiben auf deinem Rechner.</p>
     <p><b>Dauer:</b> Spieler und Talente erscheinen zuerst, der Rest folgt nach und nach. Danach öffnet sich der Stand sofort.</p>
   </div>
 </main>
@@ -59,8 +61,9 @@
 
 <script src="names.js?v=65dab0bf"></script>
 <script src="roles.js?v=7a9bbd51"></script>
+<script src="gfx.js?v=fe1c5a04"></script>
 <script src="reader.js?v=b6a8cef1"></script>
 <script src="worker.js?v=bd0fe079"></script>
-<script src="app.js?v=2e1ba467"></script>
+<script src="app.js?v=93f19368"></script>
 </body>
 </html>
