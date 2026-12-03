@@ -2,8 +2,12 @@
 // Gestartet über „Scoutbuch starten“ liefert sie der lokale Server. Online wählt jeder seinen Ordner selbst (Chrome, Edge).
 // Die Bilder verlassen den Rechner nie: Der Browser zeigt sie nur an.
 (() => {
-  const G = { mode: "", urls: new Map(), root: null, faces: [], logos: null, dirs: [], dh: new Map(), saved: null, busy: false };
+  const G = { mode: "", urls: new Map(), root: null, faces: [], logos: null, dirs: [], dh: new Map(), saved: null, busy: false, ff: new Map(), fl: new Map() };
   const PICK = typeof window.showDirectoryPicker === "function";
+  // Firefox und Safari: Ordner über ein Dateifeld, bei jedem Besuch neu
+  const DIRIN = !PICK && "webkitdirectory" in document.createElement("input");
+  const RE = /from="([^"]+)"\s+to="graphics\/pictures\/(club|comp|nation)\/(\d+)\//g;
+  const both = () => G.mode === "folder" || (G.mode === "files" && G.ff.size > 0 && G.fl.size > 0);
   const $ = (id) => document.getElementById(id);
 
   // Platzhalter im HTML, wird nach dem Laden sichtbar. Ohne Bilder bleibt alles wie vorher.
@@ -31,7 +35,7 @@
       if (face && pics) faces.push(path);
       if (!face && cfg) {
         const di = dirs.push(path) - 1, flags = path[path.length - 1] === "Nations", text = await (await cfg.getFile()).text();
-        for (const m of text.matchAll(/from="([^"]+)"\s+to="graphics\/pictures\/(club|comp|nation)\/(\d+)\//g)) {
+        for (const m of text.matchAll(RE)) {
           const k = (m[2] === "nation" && flags ? "flag" : m[2]) + ":" + m[3];
           if (!logos[k]) logos[k] = [di, m[1] + ".png"];
         }
@@ -47,6 +51,7 @@
   }
   async function dirAt(path) { let d = G.root; for (const n of path) d = await d.getDirectoryHandle(n); return d; }
   async function fileOf(kind, id) {
+    if (G.mode === "files") return (kind === "face" ? G.ff.get(String(id)) : G.fl.get(kind + ":" + id)) || null;
     if (kind === "face") { for (const d of G.faces) { try { return await (await d.getFileHandle(`face_${id}.png`)).getFile(); } catch { /* nächster Ordner */ } } return null; }
     const e = G.logos?.[kind + ":" + id]; if (!e) return null;
     if (!G.dh.has(e[0])) G.dh.set(e[0], dirAt(G.dirs[e[0]]).catch(() => null));
@@ -58,6 +63,50 @@
     const g = await sub(h, "graphics"); if (g) return g;
     for (const n of ["Football Manager 27", "Football Manager 26"]) { const v = await sub(h, n), x = v && (await sub(v, "graphics")); if (x) return x; }
     return null;
+  }
+
+  /* Firefox: Der Browser listet alle Dateien des gewählten Ordners, die Zuordnung gilt bis zum Schließen der Seite */
+  function pickFiles() {
+    const inp = document.createElement("input"); inp.type = "file"; inp.webkitdirectory = true; inp.multiple = true; inp.hidden = true;
+    document.body.append(inp);
+    return new Promise((ok) => { inp.onchange = () => { ok([...inp.files]); inp.remove(); }; inp.oncancel = () => { ok(null); inp.remove(); }; inp.click(); });
+  }
+  async function index(files) {
+    const pngs = new Map(), cfgs = []; let faces = 0, logos = 0;
+    for (const f of files) {
+      const p = (f.webkitRelativePath || f.name).split("/"), name = p.pop();
+      if (p.some((n) => /icon/i.test(n))) continue;
+      const m = /^face_(\d+)\.png$/i.exec(name);
+      if (m) { if (!G.ff.has(m[1])) { G.ff.set(m[1], f); faces++; } }
+      else if (name === "config.xml") cfgs.push([p, f]);
+      else if (/\.png$/i.test(name)) pngs.set(p.join("/") + "/" + name, f);
+    }
+    for (const [p, f] of cfgs) {
+      const flags = p[p.length - 1] === "Nations", d = p.join("/") + "/", text = await f.text();
+      for (const m of text.matchAll(RE)) {
+        const k = (m[2] === "nation" && flags ? "flag" : m[2]) + ":" + m[3], x = pngs.get(d + m[1] + ".png");
+        if (x && !G.fl.has(k)) { G.fl.set(k, x); logos++; }
+      }
+    }
+    return { faces, logos };
+  }
+  async function fromFiles() {
+    const n = (x) => x.toLocaleString("de-DE");
+    toast(G.ff.size ? "Wähle jetzt in graphics den Ordner logos." : G.fl.size ? "Wähle jetzt in graphics den Ordner faces." : "Wähle in Dokumente › Sports Interactive › Football Manager 27 › graphics den Ordner faces, danach den Ordner logos. Bei großen Gesichterpaketen braucht der Browser ein bis zwei Minuten, bis er fragt, ob er die Dateien hochladen soll. Es wird nichts hochgeladen.", true);
+    const files = await pickFiles();
+    if (!files) { if ($("note")) $("note").hidden = true; return; }
+    if (G.busy) return;
+    G.busy = true;
+    try {
+      toast(`Bilder werden zugeordnet … ${n(files.length)} Dateien`, true);
+      const r = await index(files);
+      if (!r.faces && !r.logos) return toast("Dort sind keine neuen Gesichter oder Wappen. Wähle in graphics den Ordner faces oder logos.");
+      G.mode = "files"; G.urls.clear();
+      document.querySelectorAll("img[data-g]:not(.ok)").forEach((i) => delete i.dataset.s); all(document.body);
+      const more = !G.fl.size ? " Für Wappen und Flaggen klicke oben auf „Wappen ergänzen“ und wähle logos." : !G.ff.size ? " Für Gesichter klicke oben auf „Gesichter ergänzen“ und wähle faces." : "";
+      toast(`Verbunden: ${r.faces ? n(r.faces) + " Gesichter" : n(r.logos) + " Wappen und Flaggen"}.${more} Die Bilder bleiben auf deinem Rechner.`, !!more);
+    } catch (e) { console.error(e); toast("Der Ordner konnte nicht gelesen werden."); }
+    finally { G.busy = false; button(); }
   }
 
   /* Bilder in die Seite setzen, sobald Platzhalter erscheinen */
@@ -89,13 +138,14 @@
   /* Knopf oben: verbinden, wieder freigeben oder trennen */
   function button() {
     const b = $("gfxBtn"); if (!b) return;
-    b.hidden = G.mode === "server" || !PICK;
-    b.textContent = G.mode === "folder" ? "FM-Bilder ✓" : G.saved ? "FM-Bilder anzeigen" : "FM-Bilder verbinden";
-    b.title = G.mode === "folder" ? "Bilder aus deinem Football-Manager-Ordner. Klicken zum Trennen." : "Gesichter und Wappen aus deinem Football-Manager-Ordner anzeigen. Sie bleiben auf deinem Rechner.";
+    b.hidden = G.mode === "server" || !(PICK || DIRIN);
+    b.textContent = both() ? "FM-Bilder ✓" : G.mode === "files" ? (G.ff.size ? "Wappen ergänzen" : "Gesichter ergänzen") : G.saved ? "FM-Bilder anzeigen" : "FM-Bilder verbinden";
+    b.title = both() ? "Bilder aus deinem Football-Manager-Ordner. Klicken zum Trennen." : "Gesichter und Wappen aus deinem Football-Manager-Ordner anzeigen. Sie bleiben auf deinem Rechner." + (DIRIN ? " In diesem Browser wählst du die Ordner bei jedem Besuch neu." : "");
   }
   async function click() {
     if (G.busy) return;
-    if (G.mode === "folder") { await keep(null); location.reload(); return; }
+    if (both()) { await keep(null); location.reload(); return; }
+    if (DIRIN) return fromFiles();
     G.busy = true;
     try {
       if (G.saved) {
@@ -122,5 +172,5 @@
     if (PICK) { const s = await load(); if (s?.root) { G.saved = s; try { if ((await s.root.queryPermission({ mode: "read" })) === "granted") await use(s); } catch { /* neu verbinden */ } } }
     button();
   })();
-  window.scoutbuchGfx = { scan, graphicsOf, use, fileOf }; // für Tests
+  window.scoutbuchGfx = { scan, graphicsOf, use, fileOf, index, files: () => { G.mode = "files"; } }; // für Tests
 })();
